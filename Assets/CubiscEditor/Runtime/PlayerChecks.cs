@@ -113,6 +113,7 @@ namespace Cubisc.Studio
                 await Capture("GraphKeys");Dismiss();
                 await CheckCommandLayers(Capture);
                 await CheckStageAuthoring(Capture);
+                await CheckTypedAuthoring(Capture);
                 await CheckDialogue(Capture);
                 Expect(!detail.GetComponentsInChildren<Gesture>().Any(g=>g.name=="Inspector header"),"fixed inspector");
                 var panBefore=pan;var card=cards[current];

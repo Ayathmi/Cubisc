@@ -26,6 +26,7 @@ namespace Cubisc.Story
         public string dialogAssetId = "", optionAssetId = "", optionHoverAssetId = "";
         public string textColor = "FFFFFF", speakerColor = "6BE1DF", optionColor = "FFFFFF";
         public int fontSize = 30, optionFontSize = 26, dialogHeight = 240, optionWidth = 800;
+        public int sceneFadeInMs = 350, sceneFadeOutMs = 350;
     }
 
     [Serializable]
@@ -62,14 +63,25 @@ namespace Cubisc.Story
         public string DisplayName => string.IsNullOrWhiteSpace(name) ? id : name;
         public string id = "", type = "int", scope = "run";
         public int @default, min = -100, max = 100;
+        public float floatDefault, floatMin = -100, floatMax = 100;
+        public string stringDefault = "";
+    }
+
+    // The declaration selected by var determines which literal is used.
+    [Serializable]
+    public abstract class Operand
+    {
+        public string var = "";
+        public int value;
+        public float floatValue;
+        public string stringValue = "";
     }
 
     [Serializable]
-    public sealed class Test
+    public sealed class Test : Operand
     {
-        // An empty var is the optional Choice condition's "always visible" value.
-        public string var = "", op = "gte";
-        public int value;
+        // An empty var disables the optional Choice or variant condition.
+        public string op = "gte";
     }
 
     [Serializable]
@@ -81,29 +93,39 @@ namespace Cubisc.Story
     }
 
     [Serializable]
-    public sealed class Effect
+    public sealed class Effect : Operand
     {
-        public string op = "Add", var = "";
-        public int value;
+        public string op = "Add";
+    }
+
+    // IDs are local to the owning Say. Both filters must match when present.
+    [Serializable]
+    public sealed class DialogueVariant
+    {
+        public string id = "", text = "", textId = "";
+        public string nodeId = "", optionId = "";
+        public Test condition = new Test();
     }
 
     [Serializable]
-    public sealed class Step
+    public sealed class Step : Operand
     {
         // A Group step starts a folder. commandId points to the immediate parent
         // folder, or is empty at the root. Playback walks the flattened list.
         public string commandId = "", commandName = "";
         public bool background;
         public string id = "", op = "Say", speaker = "", text = "", textId = "";
+        public List<DialogueVariant> variants = new List<DialogueVariant>();
         public string assetId = "", boardId = "", lane = "SFX", policy = "Queue", wait = "Accepted";
         // SetScene takes an image in assetId. SetCast replaces the row from left
         // to right. An empty image ID or empty row clears just that layer.
+        // A negative duration inherits the project setting. Zero cuts immediately.
+        public int fadeInMs = -1, fadeOutMs = -1;
         public List<Portrait> cast = new List<Portrait>();
         public int spacing;
         public bool followSpeaker = true;
         public string focus = ""; // Optional Say override, matched by portrait name.
-        public string var = "";
-        public int value, durationMs;
+        public int durationMs;
     }
 
     [Serializable]

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Cubisc.Presentation;
 using Cubisc.Story;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using Node = Cubisc.Story.Node;
@@ -22,7 +23,7 @@ namespace Cubisc.Studio
                     "All scenes use this style. Sizes are relative to 1920 × 1080. Enter six hex digits for each color."), "skin");
             BindTip(Btn(list, "", 209, y, 39, 39, () =>
                 Confirm(L("重置游戏界面", "Reset game UI"),
-                    L("恢复默认图片、颜色与尺寸？导入的图片仍保留在资产库中。", "Reset the artwork, colors and sizes? Imported images stay in your library."),
+                    L("恢复默认图片、颜色、尺寸及背景过渡？导入的图片仍保留在资产库中。", "Reset artwork, colors, sizes and background fades? Imported images stay in your library."),
                     () => { P.ui = new DialogueSkin(); Commit(); }), "undo"), L("恢复默认", "Restore defaults"), "", "undo");
             y += 50;
             void Heading(string text)
@@ -81,19 +82,32 @@ namespace Cubisc.Studio
             Pixels(L("宽度   px", "Width   px"), "OptionWidth", ui.optionWidth, 280, 1680, v => ui.optionWidth = v);
             Pixels(L("字号   px", "Font size   px"), "OptionSize", ui.optionFontSize, 12, 60, v => ui.optionFontSize = v);
             Ink(L("选项文字", "Choice text"), "OptionColor", ui.optionColor, v => ui.optionColor = v);
+            y += 8;
+            Heading(L("默认背景过渡", "Background fades"));
+            void Duration(string label, string key, int value, Action<int> assign)
+            {
+                var caption = Label(list, label, left, y, 114, 34, 14, Muted);
+                BindTip(caption.rectTransform, label,
+                    L("新图淡入，旧图淡出。0 表示立即切换，可在「设置背景」指令中单独调整。",
+                        "New images fade in as old ones fade out. Use 0 for a cut. Override these times in Set background."), "cmdSetScene");
+                BoundedInput(list, "Skin." + key, value, 0, SceneFade.MaxMs, left + 117, y, 119, assign);
+                y += 42;
+            }
+            Duration(L("淡入   ms", "Fade in   ms"), "FadeIn", ui.sceneFadeInMs, v => ui.sceneFadeInMs = v);
+            Duration(L("淡出   ms", "Fade out   ms"), "FadeOut", ui.sceneFadeOutMs, v => ui.sceneFadeOutMs = v);
             SetHeight(list, y + 10);
         }
 
         // Rehearse only the visual settings local to this block. Never run its commands.
         void StageSample(Node block, Step until = null)
         {
-            string scene = "";
+            string scene = "", previous = "";
             Step cast = null;
             if (block?.type == "Block")
             {
                 foreach (var item in block.steps)
                 {
-                    if (item.op == "SetScene") scene = item.assetId;
+                    if (item.op == "SetScene") { previous = scene; scene = item.assetId; }
                     if (item.op == "SetCast") cast = item;
                     if (item == until) break;
                 }
@@ -104,13 +118,31 @@ namespace Cubisc.Studio
             var stage = Box(panel, 24, 65, 1152, 648, "111111", null, true);
             var footer = RectAt(panel, "Stage controls", 24, 732, 1152, 42);
             int mode = until == null ? 1 : 0;
-            void Draw()
+            int generation = 0;
+            async UniTask Animate(DialogueStage render, SceneFade fade, int stamp)
             {
+                while (fade.Playing)
+                {
+                    await UniTask.NextFrame();
+                    if (!stage || !stage.gameObject.activeInHierarchy || stamp != generation) return;
+                    render.TickScene(Time.unscaledDeltaTime);
+                }
+            }
+            void Draw(bool replay = false)
+            {
+                ++generation;
                 Clear(stage);
                 Clear(footer);
                 var render = new DialogueStage(stage, P.ui, LoadImage, font);
                 var focus = selectedName >= 0 ? names[selectedName] : "";
-                render.DrawScene(scene, cast, focus);
+                if (replay && until?.op == "SetScene")
+                {
+                    var fade = new SceneFade(previous);
+                    fade.Change(until, P.ui);
+                    render.DrawScene(scene, cast, focus, fade);
+                    Animate(render, fade, generation).Forget();
+                }
+                else render.DrawScene(scene, cast, focus);
                 if (mode == 1)
                 {
                     render.Speak(focus.Length == 0 ? L("守塔人", "Keeper") : focus,
@@ -132,6 +164,8 @@ namespace Cubisc.Studio
                         () => { mode = index; Draw(); }, null, mode == i ? Accent : Tile);
                     button.name = "Sample.Mode." + index;
                 }
+                if (until?.op == "SetScene" && previous != scene)
+                    Btn(footer, L("重播过渡", "Replay fade"), 396, 0, 158, 42, () => Draw(true), "play").name = "Scene.Replay";
                 if (names?.Count > 0)
                 {
                     Label(footer, L("突显预览", "Focus preview"), 683, 0, 116, 42, 14, Muted);
@@ -142,7 +176,7 @@ namespace Cubisc.Studio
                         () => { selectedName = selectedName + 1 >= names.Count ? -1 : selectedName + 1; Draw(); }, "next");
                 }
             }
-            Draw();
+            Draw(true);
         }
     }
 }

@@ -89,6 +89,18 @@ namespace Cubisc.Studio
                 AddStep(block);
                 Tap(popup, "Insert.SetScene");
                 SetImage(detail, "Scene.Image", bg);
+                Type(sidebar, "Skin.FadeIn", "480");
+                Type(sidebar, "Skin.FadeOut", "720");
+                Tap(detail, "Scene.FadeIn.Mode");
+                Require(block.steps[0].fadeInMs == 480, "copy project fade");
+                Type(detail, "Scene.FadeIn", "1000");
+                Tap(detail, "Scene.FadeOut.Mode");
+                Tap(detail, "Scene.FadeOut.Mode");
+                Require(block.steps[0].fadeOutMs == -1 && P.ui.sceneFadeOutMs == 720, "restore inherited fade");
+                Tap(detail, "Scene.Preview");
+                Tap(popup, "Scene.Replay");
+                Require(popup.GetComponentsInChildren<RawImage>().Any(i => i.name == "Background" && i.color.a == 0), "replay fade");
+                Dismiss();
                 AddStep(block);
                 Tap(popup, "Insert.SetCast");
                 var cast = block.steps[1];
@@ -118,6 +130,8 @@ namespace Cubisc.Studio
                 Require(ReferencesFor("asset", bg.id).Count == 1 && ReferencesFor("asset", actor.id).Count == 2 &&
                     ReferencesFor("asset", panel.id).Count == 3, "image references");
                 var run = new StoryRunner(P);
+                run.TickScene(.5f);
+                Require(run.SceneOpacity == .5f, "custom fade");
                 Require(run.Focus == "甲" && run.Cast == cast && run.SceneAssetId == bg.id, "authored runtime");
                 Require(StoryGraph.Validate(P).Count == 0, "valid authored data");
                 revealCommand = cast.id;

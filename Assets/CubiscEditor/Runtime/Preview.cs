@@ -184,7 +184,7 @@ namespace Cubisc.Studio
             if (failed)
                 Speak(L("预览中断","Preview interrupted"), preview.Error, Warn);
             else if (preview.Ended)
-                Speak(L("结局   /   ","Ending   /   ") + nodeLabel, node.text, Cyan);
+                Speak(L("结局   /   ","Ending   /   ") + preview.FormatText(nodeLabel), preview.FormatText(node.text), Cyan);
             else if (preview.Options.Count > 0)
                 PresentOptions();
             else if (step != null)
@@ -192,7 +192,7 @@ namespace Cubisc.Studio
                 switch (step.op)
                 {
                     case "Say":
-                        if(preview.DialogVisible)Speak(string.IsNullOrEmpty(step.speaker)?L("旁白","Narrator"):step.speaker,step.text,Cyan);
+                        if(preview.DialogVisible) SpeakCurrentLine();
                         break;
                     case "PlayStoryboard":
                         if (!OpenStoryBoard(step,(int)cueClock)) Speak(L("缺少分镜","Missing sequence"), step.boardId, Warn);
@@ -200,9 +200,7 @@ namespace Cubisc.Studio
                         {
                             cueLength = Mathf.Max(1, activeBoard.durationMs);
                             cueClock = Mathf.Clamp(cueClock, 0, cueLength);
-                            var line=preview.LastSpeech;
-                            if(preview.DialogVisible && line!=null)
-                                Speak(string.IsNullOrEmpty(line.speaker)?L("旁白","Narrator"):line.speaker,line.text,Cyan);
+                            if(preview.DialogVisible && preview.LastSpeech!=null) SpeakCurrentLine();
                         }
                         break;
                     case "Wait": cueLength = Mathf.Max(1, step.durationMs); break;
@@ -216,9 +214,9 @@ namespace Cubisc.Studio
             }
             if (!restore && !failed && step?.op != "PlayAudio")
             {
-                string label = nodeLabel + (step?.op == "Say" ? "  ·  " + step.text : "");
+                string label = preview.FormatText(nodeLabel) + (step?.op == "Say" ? "  ·  " + preview.SpeechText : "");
                 if (rehearsal.variables.Count != 0)
-                    label = preview.Values[rehearsal.variables[0].id] + "   " + label;
+                    label = preview.ValueText(rehearsal.variables[0].id) + "   " + label;
                 checkpoints.Add(new RehearsalPoint { name = label, snapshot = preview.Snapshot(), simulated = simulated });
                 if (checkpoints.Count > 64) checkpoints.RemoveAt(0);
             }
@@ -260,6 +258,9 @@ namespace Cubisc.Studio
         void Speak(string speaker, string text, string color)
             => dialogue.Speak(speaker,text,()=>Guard(Advance));
 
+        void SpeakCurrentLine() => Speak(string.IsNullOrEmpty(preview.SpeechSpeaker) ? L("旁白","Narrator")
+            : preview.SpeechSpeaker, preview.SpeechText, Cyan);
+
         void PresentOptions() => dialogue.Options(preview,(id,visit)=>Guard(()=>ChoosePreview(id,visit)));
 
         void AfterRewind()
@@ -286,16 +287,20 @@ namespace Cubisc.Studio
             int i = 0;
             foreach (var v in rehearsal.variables)
             {
-                if (v == null || string.IsNullOrEmpty(v.id) || !preview.Values.TryGetValue(v.id, out int value)) continue;
-                Label(variables, v.DisplayName, 4, i * 45, 150, 37, 14);
+                if (v == null || string.IsNullOrEmpty(v.id) || !string.IsNullOrEmpty(preview.Error)) continue;
+                Label(variables, v.DisplayName, 4, i * 45, 104, 37, 14);
                 var runner = preview;
-                Edit(variables, value.ToString(), 160, i * 45, 84, 36, s =>
+                Edit(variables, runner.ValueText(v.id), 112, i * 45, 132, 36, s =>
                 {
                     if (preview != runner || runner.Ended) return;
-                    if (!int.TryParse(s, out var n)) { Notify(L("请输入整数","Enter an integer"), true); return; }
-                    runner.Values[v.id] = Math.Max(v.min, Math.Min(v.max, n));
+                    if (!runner.TrySetValue(v.id, s))
+                    {
+                        RenderPreview(true);
+                        Notify(v.type=="float" ? L("请输入有效小数，如 1.5","Enter a decimal such as 1.5")
+                            : L("变量值无效","Invalid variable value"), true);
+                        return;
+                    }
                     simulated = true;
-                    runner.RefreshOptions();
                     sound.StopAll();
                     RenderPreview(true);
                 });
@@ -513,6 +518,7 @@ namespace Cubisc.Studio
             if (renderFrame == Time.frameCount || transport?.IsOpen == true) return;
             if (!frozen)
             {
+                dialogue?.TickScene(Time.unscaledDeltaTime);
                 var move = reading.Tick(Time.unscaledDeltaTime);
                 if (move == ReadAction.Restored) { AfterRewind(); return; }
                 if (move == ReadAction.Advance) { StepPreview(true); return; }

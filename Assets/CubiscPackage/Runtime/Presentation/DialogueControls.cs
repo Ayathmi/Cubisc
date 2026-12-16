@@ -204,7 +204,7 @@ namespace Cubisc.Presentation
 
         public void OpenSlots(bool load)
         {
-            var entries=saves.ForProject(session.ProjectId).OrderByDescending(e=>e.SavedUtc).ToList();
+            var entries=saves.ForProject(session.ProjectId,project).OrderByDescending(e=>e.SavedUtc).ToList();
             var list=Panel(load?L("读档","Load game"):L("存档","Save game"),out float width);
             float u=scale, y=0;
             if(!load)
@@ -221,10 +221,7 @@ namespace Cubisc.Presentation
             foreach (var entry in entries)
             {
                 if(entry.Quick&&!load)continue;
-                var n=project?.nodes.Find(v=>v.id==entry.NodeId);
-                string title=n?.title ?? entry.NodeId;
-                var step=n?.steps?.Find(s=>s.id==entry.StepId);
-                if(step?.op=="Say")title+="     "+step.text;
+                string title=entry.Caption ?? entry.NodeId;
                 var row=Rect(list,"Slot."+entry.Id,0,y,width,82*u);
                 ButtonAt(row,()=>{
                     if (load) {saves.LoadDialogue(session,entry.Id);Close();restored();}

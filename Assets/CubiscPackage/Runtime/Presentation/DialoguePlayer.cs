@@ -34,6 +34,7 @@ namespace Cubisc.Presentation
         StorySaveStore saves;
         Func<string,Texture2D> loader;
         DialogueControls controls;
+        DialogueStage view;
         RectTransform root, surface, mediaLayer;
         Text notice;
         Font generated;
@@ -169,7 +170,7 @@ namespace Cubisc.Presentation
             tap.targetGraphic=DialogueControls.Fill(stage,Color.clear);
             tap.navigation=new Navigation{mode=Navigation.Mode.None};
             tap.onClick.AddListener(Advance);
-            var view=new DialogueStage(stage,project.ui,loader,font);
+            view=new DialogueStage(stage,project.ui,loader,font);
             view.DrawScene(Runner);
             if(!string.IsNullOrEmpty(Runner.VisualAssetId))
             {
@@ -185,11 +186,11 @@ namespace Cubisc.Presentation
             mediaLayer.SetParent(stage,false);
             mediaLayer.sizeDelta=stage.sizeDelta;
             if(Runner.Error.Length>0)view.Speak(L("错误","Error"),Runner.Error,Advance);
-            else if(Runner.Ended)view.Speak(Runner.Current.title,Runner.Current.text,Advance);
+            else if(Runner.Ended)view.Speak(Runner.FormatText(Runner.Current.title),Runner.FormatText(Runner.Current.text),Advance);
             else if(Runner.Options.Count!=0)view.Options(Runner,Choose);
             else if(Runner.DialogVisible && (Runner.Step?.op=="Say" || Runner.Step?.op=="PlayStoryboard") &&
-                    Runner.LastSpeech is Step speech)
-                view.Speak(string.IsNullOrEmpty(speech.speaker)?L("旁白","Narrator"):speech.speaker,speech.text,Advance);
+                    Runner.LastSpeech != null)
+                view.Speak(string.IsNullOrEmpty(Runner.SpeechSpeaker)?L("旁白","Narrator"):Runner.SpeechSpeaker,Runner.SpeechText,Advance);
             controls=new DialogueControls(surface,font,Playback,english,Restore,
                 pause=>Media?.Pause(pause),Notify,saves,project);
             float width=1436*unit;
@@ -219,6 +220,7 @@ namespace Cubisc.Presentation
                 controls?.Close();Draw();return;
             }
             if(MenuOpen)return;
+            view.TickScene(Time.unscaledDeltaTime);
             switch(Playback.Tick(Time.unscaledDeltaTime))
             {
                 case ReadAction.Restored:Restore();return;

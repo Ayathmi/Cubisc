@@ -20,7 +20,7 @@ namespace Cubisc.Studio
             "为当前路线设置结局并停止播放。","把同层节点收纳到一个可进入的子图。"};
         static readonly string[] usage={
             "一个项目只有一个主入口。拖动右侧出口连到第一段，按 F5 检查起点。入口不需要输入。",
-            "在指令列表中添加对白或变量变更。执行完最后一项才沿出口继续，播放图标可从单条指令预览。",
+            "在对白中用 {变量名} 显示当前值。可按前一节点的选项、变量或两者设置变体。按顺序取首条匹配的台词，否则使用原台词。预览选项时从上游选择节点开始。",
             "为每个选项设置显示条件和去向。只有选择后才写入效果。所有选项都可能隐藏时，请连接保底出口。",
             "选择变量、比较方式和阈值。成立时走上方出口，未成立时走下方出口。这里不会弹出选择框。",
             "连接出口到目标，不保存返回点。用于汇合路线或回到先前选择。循环中至少经过一次可等待的交互。",
@@ -141,6 +141,7 @@ namespace Cubisc.Studio
             var route=Box(d,26,252,638,75,Field,"rounded");
             Label(route,T("示例路线"),14,4,610,28,13,Muted,true);
             string example=i switch{
+                1=>L("要发信号吗？   →   旧灯塔（对白变体）   →   结局","Send a signal?   →   Old lighthouse (variants)   →   Ending"),
                 2 or 3=>L("旧灯塔   →   点灯吗？   →   靠岸 / 等待","Old lighthouse   →   Light the lamp?   →   Arrival / Wait"),
                 _=>string.Join("   →   ",story.nodes.Where(n=>n.parent=="").OrderBy(n=>n.x).Take(5).Select(Title))};
             Label(route,example,14,31,610,34,15);
@@ -170,7 +171,25 @@ namespace Cubisc.Studio
             {
                 var v=new Node{id=ID(),type=type,title=title,x=x,y=y};story.nodes.Add(v);return v;
             }
-            if(i==1)scene.steps.Add(new Step{id=ID(),speaker=L("守塔人","Keeper"),text=L("该点灯了。","Time to light the lamp.")});
+            if(i==1)
+            {
+                var pilot=new Variable{id=ID(),type="string",name="name",stringDefault=L("小雨","Rain")};
+                var distance=new Variable{id=ID(),type="float",name=L("距离","distance"),floatDefault=1.5f,floatMin=0};
+                story.variables.AddRange(new[]{pilot,distance});
+                var signal=Add("Choice",L("要发信号吗？","Send a signal?"),382,200);
+                var lamp=new Option{id=ID(),text=L("点灯","Light the lamp"),target=scene.id};
+                signal.options.Add(lamp);
+                signal.options.Add(new Option{id=ID(),text=L("等待","Wait"),target=scene.id});
+                entry.next=signal.id;scene.x=704;end.x=1026;
+                scene.steps.Add(new Step{id=ID(),speaker=L("守塔人","Keeper"),
+                    text=L("再等一会儿，{name}。","Wait a little longer, {name}."),
+                    variants={
+                        new DialogueVariant{id=ID(),nodeId=signal.id,optionId=lamp.id,
+                            text=L("{name}，你看见灯光了吗？","{name}, can you see the light?")},
+                        new DialogueVariant{id=ID(),condition=new Test{var=distance.id,op="lte",floatValue=2f},
+                            text=L("船离这里只有 {距离} 海里了。","The ship is just {distance} nautical miles away.")}
+                    }});
+            }
             if(i==2||i==3)
             {
                 var v=new Variable{id=ID(),name=L("燃料","Fuel"),@default=1,min=0,max=10};story.variables.Add(v);

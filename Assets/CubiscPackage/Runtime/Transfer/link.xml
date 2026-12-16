@@ -5,6 +5,8 @@
     <type fullname="Cubisc.Story.Node" preserve="all" />
     <type fullname="Cubisc.Story.SubgraphAsset" preserve="all" />
     <type fullname="Cubisc.Story.Variable" preserve="all" />
+    <type fullname="Cubisc.Story.Operand" preserve="all" />
+    <type fullname="Cubisc.Story.DialogueVariant" preserve="all" />
     <type fullname="Cubisc.Story.Test" preserve="all" />
     <type fullname="Cubisc.Story.Option" preserve="all" />
     <type fullname="Cubisc.Story.Effect" preserve="all" />

@@ -93,6 +93,7 @@ namespace Cubisc.Story.Tests
             CheckCommand();
             CheckLayers();
             CheckDialogueStage();
+            CheckVariants();
             p.nodes.Add(new Node { id = "obsolete", type = "Call", next = "raincut" });
             Check(StoryGraph.Validate(p).Count>0,"obsolete reuse nodes are not valid");
             p.nodes.RemoveAt(p.nodes.Count-1);
@@ -118,7 +119,93 @@ namespace Cubisc.Story.Tests
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 
-            return "Cubisc Story checks passed · scenes, portraits, focus, skins, nested folders, interruption, choices, groups, rollback, restore and backup";
+            return "Cubisc Story checks passed · typed variables, interpolation, ordered variants, scenes, portraits, focus, skins, nested folders, interruption, choices, groups, rollback, restore and backup";
+        }
+
+        static void CheckVariants()
+        {
+            var p = StoryGraph.Sample();
+            var name = new Variable { id = "person", name = "name", type = "string", stringDefault = "林" };
+            p.variables.Add(name);
+            p.variables.Add(new Variable { id = "cost", name = "xyz", type = "float", floatDefault = .25f,
+                floatMin = 0, floatMax = 2.5f });
+            var menu = p.nodes.Single(n => n.id == "umbrella");
+            var reply = p.nodes.Single(n => n.id == "raincut");
+            menu.options[0].condition = new Test { var = "person", op = "ne", stringValue = "锁" };
+            menu.options[0].effects.Add(new Effect { var = "cost", floatValue = .5f });
+            menu.options[0].effects.Add(new Effect { var = "person", stringValue = "先生" });
+            var line = reply.steps[0];
+            line.text = "默认 {name}";
+            line.speaker = "{name}";
+            line.variants.AddRange(new[] {
+                new DialogueVariant { id = "both", nodeId = menu.id, optionId = "share",
+                    text = "{{name}} {name} {xyz} {aff.lin}", condition = new Test { var = "cost", op = "gt", floatValue = .5f } },
+                new DialogueVariant { id = "first", nodeId = menu.id, optionId = "share", text = "分支一" },
+                new DialogueVariant { id = "other", nodeId = menu.id, optionId = "leave", text = "分支二" },
+                new DialogueVariant { id = "value", text = "只看变量", condition = new Test { var = "person", op = "eq", stringValue = "林" } }
+            });
+            reply.steps.Add(new Step { id = "clear.name", op = "Set", var = "person", stringValue = "" });
+            reply.steps.Add(new Step { id = "pause", op = "Wait", durationMs = 250 });
+            reply.steps.Add(new Step { id = "next", text = "默认", variants = {
+                new DialogueVariant { id = "later", nodeId = menu.id, optionId = "share", text = "仍在同一节点" }
+            }});
+            var branch = p.nodes.Single(n => n.id == "check");
+            branch.test = new Test { var = "cost", op = "gte", floatValue = .75f };
+            Check(StoryGraph.Validate(p).Count == 0, "typed project");
+            var run = new StoryRunner(p, menu.id);
+            Check(run.TrySetValue("person", "锁") && run.Options.Count == 1, "string option condition");
+            run.TrySetValue("person", "林");
+            string start = run.Snapshot();
+            run.Choose("share");
+            const string expected = "{name} 林先生 0.75 2";
+            Check(run.SpeechText == expected && run.SpeechSpeaker == "林先生" && run.SpeechVariantId == "both",
+                "both filters after effects and first match");
+            run.Advance();
+            string wait = run.Snapshot();
+            Check(run.ValueText("person") == "" && !wait.Contains("同一节点") && !wait.Contains("{name}"),
+                "no authored template in snapshot");
+            run.Restore(wait);
+            Check(run.SpeechText == expected && run.SpeechSpeaker == "林先生", "held line keeps original bindings");
+            run.Advance();
+            Check(run.SpeechText == "仍在同一节点", "option is available to each Say in the next node");
+            run.Advance();
+            Check(run.Current.id == "together", "float branch");
+            run.Restore(start);
+            run.Choose("leave");
+            Check(run.SpeechText == "分支二", "same destination, different option");
+            run.Restore(start);
+            run.TrySetValue("cost", "-1");
+            run.Choose("share");
+            Check(run.SpeechText == "分支一" && run.FloatValues["cost"] == .5f, "failed AND and clamp");
+            var direct = new StoryRunner(p, reply.id);
+            Check(direct.SpeechText == "只看变量", "value only");
+            Check(!direct.TrySetValue("cost", "NaN") && !direct.TrySetValue("cost", "3,5") &&
+                direct.TrySetValue("person", "{xyz}") && direct.SpeechText == "默认 {xyz}", "literal substitution and fallback");
+            string original = direct.Snapshot();
+            bool rejected = false;
+            try { direct.Restore(original.Replace("0.25", "3.25")); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected && direct.Snapshot() == original, "typed restore is atomic");
+
+            var group = StoryGraph.Group(p, new List<string> { menu.id, reply.id });
+            var asset = StoryGraph.SaveSubgraph(p, group.id, "合流");
+            StoryGraph.RenameVariable(p, name, "姓名");
+            Check(line.variants[0].text == "{{name}} {姓名} {xyz} {aff.lin}" &&
+                !StoryText.Contains(line.variants[0].text, "name"), "rename respects escaped tokens");
+            var instance = StoryGraph.InstantiateSubgraph(p, asset.id, "", 200, 300);
+            var copy = new StoryRunner(p, instance.id);
+            copy.Choose("share");
+            Check(copy.SpeechText == expected && copy.Step.variants[0].nodeId != menu.id, "instance remapping");
+            menu.options[0].effects.Add(new Effect { var = "bad" });
+            run.Restore(start);
+            run.Choose("share");
+            Check(run.Error != "" && run.ValueText("person") == "林" && run.ValueText("cost") == "0.25", "typed effect rollback");
+            menu.options[0].effects.RemoveAt(menu.options[0].effects.Count - 1);
+            line.variants[0].optionId = "removed";
+            line.variants[1].text = "{missing}";
+            line.variants[3].condition.op = "lt";
+            var invalid = StoryGraph.Validate(p);
+            foreach (string marker in new[] { "未关联直接连入的选项", "未定义的占位符", "字符串只支持" })
+                Check(invalid.Exists(item => item.Contains(marker)), "reject " + marker);
         }
 
         static void CheckDialogueStage()
@@ -198,7 +285,7 @@ namespace Cubisc.Story.Tests
             run.Restore(pause);
             Check(run.Cast == manual && run.Focus == "" && run.Step.id == "pause", "restore after cast replacement");
             foreach (var bad in new[] { first.Replace("lineup", "missing"), first.Replace("\"port\"", "\"song\""),
-                         first.Replace("\"saveVersion\": 3", "\"saveVersion\": 2") })
+                         first.Replace("\"saveVersion\": 4", "\"saveVersion\": 3") })
             {
                 bool rejected = false;
                 try { run.Restore(bad); } catch (InvalidDataException) { rejected = true; }

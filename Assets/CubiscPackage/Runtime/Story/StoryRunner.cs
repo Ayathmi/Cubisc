@@ -28,11 +28,14 @@ namespace Cubisc.Story
         public Step LastSpeech { get; private set; }
         public bool Ended => Error.Length != 0 || Current?.type == "End";
         public string Error { get; private set; } = "";
-        public Dictionary<string, int> Values { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
         public List<Option> Options { get; } = new List<Option>();
         public long Visit { get; private set; }
         public string VisualAssetId { get; private set; } = "";
-        public string SceneAssetId { get; private set; } = "";
+        public SceneFade Scene { get; private set; } = new SceneFade();
+        public string SceneAssetId => Scene.AssetId;
+        public float SceneOpacity => Scene.Opacity;
+        public int SceneElapsedMs => Scene.ElapsedMs;
+        public void TickScene(float deltaSeconds) => Scene.Tick(deltaSeconds);
         public Step Cast { get; private set; }
         public string Focus { get; private set; } = "";
         // Presentation owns the clocks and reports natural completion. Interruption
@@ -65,13 +68,21 @@ namespace Cubisc.Story
                 {
                     if (string.IsNullOrWhiteSpace(v?.id) || declarations.ContainsKey(v.id))
                         throw new InvalidOperationException("变量 ID 为空或重复");
-                    if (v.min > v.max || v.@default < v.min || v.@default > v.max || v.type != "int" || v.scope != "run")
-                        throw new InvalidOperationException("无效的本局整数变量 " + v.id);
+                    if (!StoryValidation.ValidDeclaration(v))
+                        throw new InvalidOperationException("变量类型、范围或初值无效 " + v.id);
+                    if (!StoryText.ValidName(v.DisplayName) || names.ContainsKey(v.DisplayName))
+                        throw new InvalidOperationException("变量名称无效或重复 " + v.DisplayName);
                     declarations.Add(v.id, v);
-                    Values.Add(v.id, v.@default);
+                    names.Add(v.DisplayName, v);
+                    live.Initialize(v);
                 }
                 if (initialValues != null)
-                    foreach (var v in initialValues) Apply(Values, "Set", v.Key, v.Value);
+                    foreach (var v in initialValues)
+                    {
+                        if (!live.Integers.ContainsKey(v.Key))
+                            throw new InvalidOperationException("整数变量未定义 " + v.Key);
+                        Apply(live, "Set", new Effect { var = v.Key, value = v.Value });
+                    }
 
                 string target = string.IsNullOrEmpty(startNodeId) ? project.entry : startNodeId;
                 if (!string.IsNullOrEmpty(target) && nodes.TryGetValue(target, out var group) && group.type == "Subgraph")
@@ -163,19 +174,20 @@ namespace Cubisc.Story
             if (option == null) return false;
             try
             {
-                if (!Available(option, Values)) return false;
+                if (!Available(option, live)) return false;
                 Resolve(option.target);
                 if (option.effects == null) throw new InvalidOperationException("选项缺少效果列表");
                 // Failure in a later effect must not commit any earlier changes.
                 if (option.effects.Count > 0)
                 {
-                    var changed = new Dictionary<string, int>(Values, StringComparer.Ordinal);
+                    var changed = new VariableSet();
+                    changed.CopyFrom(live);
                     foreach (var effect in option.effects)
                     {
                         if (effect == null) throw new InvalidOperationException("选项效果为空");
-                        Apply(changed, effect.op, effect.var, effect.value);
+                        Apply(changed, effect.op, effect);
                     }
-                    foreach (var entry in changed) Values[entry.Key] = entry.Value;
+                    live.CopyFrom(changed);
                 }
                 choices.Add(new Selection { nodeId = Current.id, optionId = option.id, visit = Visit });
                 Enter(option.target);
@@ -198,11 +210,11 @@ namespace Cubisc.Story
 
         // Resolve against the current row at playback time. The same line can
         // be reached through branches with different actors on stage.
-        static string ResolveFocus(Step cast, Step line)
+        static string ResolveFocus(Step cast, Step line, string speaker)
         {
             if (cast?.cast == null || line == null) return "";
             string name = line.focus;
-            if (string.IsNullOrWhiteSpace(name) && cast.followSpeaker) name = line.speaker;
+            if (string.IsNullOrWhiteSpace(name) && cast.followSpeaker) name = speaker;
             if (string.IsNullOrWhiteSpace(name)) return "";
             foreach (var actor in cast.cast)
                 if (actor != null && actor.name == name && actor.state != "Hidden") return name;
@@ -216,7 +228,7 @@ namespace Cubisc.Story
             switch (step.op)
             {
                 case "SetScene":
-                    SceneAssetId = step.assetId ?? "";
+                    Scene.Change(step, project.ui);
                     return true;
                 case "SetCast":
                     Cast = step;
@@ -226,8 +238,7 @@ namespace Cubisc.Story
                     DialogVisible = step.value != 0;
                     return true;
                 case "Say":
-                    LastSpeech = step;
-                    Focus = ResolveFocus(Cast, step);
+                    Speak(step);
                     return false;
                 default:
                     return false;
@@ -247,6 +258,8 @@ namespace Cubisc.Story
             for (int i = 0; i < stepIndex; i++)
             {
                 var earlier = Current.steps[i];
+                // Only the selected command can start a fade on direct rehearsal.
+                if (earlier?.op == "SetScene") { Scene = new SceneFade(earlier.assetId); continue; }
                 if (earlier == null || StageInstruction(earlier)) continue;
                 switch (earlier.op)
                 {
@@ -256,23 +269,7 @@ namespace Cubisc.Story
             }
         }
 
-        void Apply(Dictionary<string, int> values, string op, string variable, int value)
-        {
-            if (string.IsNullOrEmpty(variable) || !declarations.TryGetValue(variable, out var d) || !values.TryGetValue(variable, out var previous))
-                throw new InvalidOperationException("变量未定义 " + variable);
-            if (op != "Set" && op != "Add") throw new InvalidOperationException("未知变量操作 " + op);
-            long raw = op == "Set" ? value : (long)previous + value;
-            values[variable] = (int)Math.Max(d.min, Math.Min(raw, d.max));
-        }
-
-        static bool Evaluate(Test test, Dictionary<string, int> values)
-        {
-            if (string.IsNullOrEmpty(test?.var) || !values.TryGetValue(test.var, out int value))
-                throw new InvalidOperationException("变量未定义 " + test?.var);
-            return StoryValidation.Compare(value, test.op, test.value);
-        }
-
-        static bool Available(Option option, Dictionary<string, int> values)
+        static bool Available(Option option, VariableSet values)
             => option != null && (string.IsNullOrEmpty(option.condition?.var) || Evaluate(option.condition, values));
 
         void Pump()
@@ -290,12 +287,12 @@ namespace Cubisc.Story
                         Enter(Current.next);
                         break;
                     case "If":
-                        Enter(Evaluate(Current.test, Values) ? Current.then : Current.@else);
+                        Enter(Evaluate(Current.test, live) ? Current.then : Current.@else);
                         break;
                     case "Choice":
                         if (Current.options == null) throw new InvalidOperationException("缺少选项列表");
                         foreach (var item in Current.options)
-                            if (Available(item, Values)) Options.Add(item);
+                            if (Available(item, live)) Options.Add(item);
                         if (Options.Count > 0) return;
                         Enter(Current.fallback);
                         break;
@@ -309,7 +306,7 @@ namespace Cubisc.Story
                         if (step.op == "PlayVideo") FinishBackgroundVideo();
                         if (StageInstruction(step)) { ++stepIndex; break; }
                         if (StoryValidation.Presents(step.op)) { Step = step; return; }
-                        Apply(Values, step.op, step.var, step.value);
+                        Apply(live, step.op, step);
                         ++stepIndex;
                         break;
                     default: throw new InvalidOperationException("未知节点类型 " + Current.type);

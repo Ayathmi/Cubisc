@@ -52,6 +52,8 @@ namespace Cubisc.Transfer.Tests
                 CheckRoute(story, "leave", -1, "alone");
                 CheckReceiver(root, samplePath, source, story);
                 story.variables[0].name = "同行意愿";
+                story.variables.Add(new Variable { id = "who", name = "name", type = "string", stringDefault = "林" });
+                story.variables.Add(new Variable { id = "cost", type = "float", floatDefault = 2.75f });
                 story.revisionId = 23;
                 story.ui = new DialogueSkin
                 {
@@ -62,6 +64,8 @@ namespace Cubisc.Transfer.Tests
                 var block = story.nodes.Find(n => n.id == "platform");
                 var speech = block.steps.Single();
                 speech.focus = "林";
+                speech.variants.Add(new DialogueVariant { id = "discount", text = "{name}，只要 {cost} 元。",
+                    condition = new Test { var = "cost", op = "lt", floatValue = 3.5f } });
                 block.steps.InsertRange(0, new[]
                 {
                     new Step { id = "street", op = "SetScene", assetId = "image" },
@@ -88,7 +92,11 @@ namespace Cubisc.Transfer.Tests
                 using (var manifest = new StreamReader(archive.GetEntry("manifest.json").Open()))
                 {
                     string text = manifest.ReadToEnd();
-                    Require(text.Contains("\"minRuntime\":\"3.0.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
+                    Require(text.Contains("\"minRuntime\":\"3.1.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
+                    using var locale = new StreamReader(archive.GetEntry("locales/zh-CN.json").Open());
+                    string translations = locale.ReadToEnd();
+                    Require(translations.Contains("variant.say.ask.discount") && translations.Contains(speech.variants[0].text),
+                        "variant localization");
                 }
                 Fail(() => StoryTransfer.Export(story, source, output));
                 Fail(() => StoryTransfer.Import(output, source));
@@ -110,6 +118,8 @@ namespace Cubisc.Transfer.Tests
                 Require(anchor.steps[0].op=="Group" && anchor.steps[0].id==command && anchor.steps.Skip(1).All(s => s.commandId == command), "grouped command");
                 Require(anchor.parent == group.id && anchor.steps.Single(s => s.id == speech.id).text == "一起走吗？", "subgraph or locale");
                 var run = new StoryRunner(imported);
+                Require(run.SpeechText == "林，只要 2.75 元。" && run.SpeechVariantId == "discount" &&
+                    run.TrySetValue("cost", "4") && run.SpeechText == speech.text, "typed variant round trip");
                 Require(run.SceneAssetId == "image" && run.Cast.spacing == -54 && !run.Cast.followSpeaker && run.Focus == "林" &&
                     run.Cast.cast.Single().height == 79 && run.Cast.cast[0].state == "Inactive" && run.Cast.cast[0].assetId == "image",
                     "scene, cast and focus");

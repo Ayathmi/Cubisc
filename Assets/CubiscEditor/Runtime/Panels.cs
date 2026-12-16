@@ -75,6 +75,7 @@ namespace Cubisc.Studio
             foreach(var s in clone.steps)
             {
                 s.id=commandMap[s.id];s.textId="";
+                foreach(var rule in s.variants){rule.id=ID();rule.textId="";}
                 if(!string.IsNullOrEmpty(s.commandId))s.commandId=commandMap[s.commandId];
             }
             clone.id=ID();clone.x+=40;clone.y+=170;clone.title+=T(" 副本");clone.textId="";
@@ -115,7 +116,7 @@ namespace Cubisc.Studio
             while(P.nodes.Any(a=>a.parent==group&&Math.Abs(a.x-position.x)<20&&Math.Abs(a.y-position.y)<20))position+=new Vector2(42,36);
             var n=new Node{id=ID(),parent=group,type=types[index],title=TypeName(index),x=position.x,y=position.y};
             if(n.type=="Block")n.steps.Add(new Step{id=ID(),text=T("新对白")});
-            if(n.type=="If")n.test.var=NewVar;
+            if(n.type=="If")SetOperand(n.test,NewVar);
             if(n.type=="End")n.text=T("完");
             if(n.type=="Choice")for(int j=1;j<=2;j++)n.options.Add(new Option{id=ID(),text=T("选项 ")+j});
             P.nodes.Add(n);
@@ -142,35 +143,6 @@ namespace Cubisc.Studio
             else if(section=="boards")Boards(p);
             else if(section=="skin")SkinPanel(p);
             else VolumePanel(p);
-        }
-        void Variables(RectTransform p)
-        {
-            string CheckName(string name,Variable except=null)
-            {
-                string text=name.Trim();
-                if(text.Length==0||P.variables.Any(v=>v!=except&&string.Equals(v.DisplayName,text,StringComparison.OrdinalIgnoreCase)))
-                    throw new Exception(T("变量名为空或重复"));
-                return text;
-            }
-            Btn(p,T("新建变量"),9,0,241,40,()=>Ask(T("新建变量"),"",s=>{
-                P.variables.Add(new Variable{id=ID(),name=CheckName(s)});Commit();
-            },T("例如 信任度")),"add",Accent);
-            int i=0;
-            foreach(var v in P.variables)
-            {
-                var r=Box(p,9,58+i++*133,241,123,Tile,"rounded");
-                Label(r,v.DisplayName,12,5,145,33,15,White,true);
-                Btn(r,"",162,6,30,29,()=>Ask(T("重命名变量"),v.DisplayName,x=>{v.name=CheckName(x,v);Commit();},L("只修改显示名称，现有引用和存档不变。","Only the display name changes. References and saves stay intact.")),"pencil",Panel);
-                Btn(r,"",202,6,28,28,()=>ConfirmRemoval("变量",v.DisplayName,ReferencesFor("var",v.id),()=>{P.variables.Remove(v);Commit();}),"bin",Panel);
-                int j=0;
-                void Num(string key,int value,Action<int> apply){
-                    float left=9+75*j++;Label(r,T(key),left,39,70,28,12,Muted);
-                    Number(r,value,left,69,69,apply);
-                }
-                Num(T("最小值"),v.min,x=>v.min=x);Num(T("初始值"),v.@default,x=>v.@default=x);Num(T("最大值"),v.max,x=>v.max=x);
-            }
-            if(i==0)EmptyPanel(p,110,"variable",L("无变量","No variables"));
-            SetHeight(p,i*133+75);
         }
         void Number(Transform p,int number,float x,float y,float width,Action<int> set)
         {
@@ -216,19 +188,6 @@ namespace Cubisc.Studio
                 float h=multi?88:38;
                 Edit(list,val,9,y,329,h,s=>{action(s);Commit(false);DrawGraph();},label,multi);y+=h+8;
             }
-            void TestUI(Test t,bool optional)
-            {
-                Val(optional?T("显示条件"):T("比较变量"),string.IsNullOrEmpty(t.var)?optional?T("始终显示"):T("选择变量"):VarName(t.var),()=>{
-                    var keys=P.variables.Select(v=>v.id);
-                    Pick(T("条件变量"),optional?new[]{""}.Concat(keys):keys,s=>t.var=s,k=>k==""?T("始终显示"):VarName(k));
-                });
-                if(!string.IsNullOrEmpty(t.var))
-                {
-                    string[] ops={"gte","gt","lte","lt","eq","ne"};
-                    Btn(list,CompareName(t.op),10,y,147,36,()=>Pick(T("比较方式"),ops,s=>t.op=s,CompareName));
-                    Number(list,t.value,168,y,168,i=>t.value=i);y+=44;
-                }
-            }
             void SectionRow(string title,Action remove,Action up=null,Action run=null)
             {
                 y+=10;Box(list,10,y,325,1,Line);y+=9;
@@ -238,7 +197,8 @@ namespace Cubisc.Studio
                 Btn(list,"",303,y,34,33,remove,"bin");y+=42;
             }
             Cap(T("节点信息"));
-            Txt(n.title,T("节点名称"),s=>n.title=s);
+            if(n.type=="End"||n.type=="Choice"){StoryField(list,n.title,T("节点名称"),9,y,329,38,s=>n.title=s);y+=46;}
+            else Txt(n.title,T("节点名称"),s=>n.title=s);
             if(selected.Count>1){Btn(list,T("封装选择    Ctrl + G"),10,y,325,40,Pack,"group",Accent);y+=48;}
             var incoming=ports.SelectMany(pair=>pair.Value.Where(e=>Proxy(e.Target)==n).Select(edge=>N(pair.Key))).Distinct().ToList();
             if(incoming.Count==0)Cap(L("入口    /    无上游节点","Input    /    No upstream node"));
@@ -262,27 +222,31 @@ namespace Cubisc.Studio
             switch(n.type)
             {
                 case "Subgraph":SubgraphInspector(n,list,ref y);break;
-                case "End":Cap(T("结局文字"));Txt(n.text,T("结局"),t=>{n.text=t;n.textId="";},true);break;
+                case "End":
+                    Cap(T("结局文字"));
+                    StoryField(list,n.text,T("结局"),9,y,329,88,t=>{n.text=t;n.textId="";},true);
+                    y+=96;break;
                 case "Choice":
                     foreach(var opt in n.options)
                     {
                         var j=n.options.IndexOf(opt);
                         SectionRow(T("选项 ")+(j+1),()=>{n.options.Remove(opt);Commit();},j==0?null:(Action)(()=>{n.options.RemoveAt(j);n.options.Insert(j-1,opt);Commit();}));
-                        Txt(opt.text,T("选项文字"),s=>{opt.text=s;opt.textId="";});
+                        StoryField(list,opt.text,T("选项文字"),9,y,329,38,s=>{opt.text=s;opt.textId="";});y+=46;
                         Val(T("去向"),Title(N(opt.target)),()=>Target(n,opt.id,opt.target));
-                        TestUI(opt.condition??=new Test(),true);
+                        y=ConditionFields(list,opt.condition??=new Test(),9,y,327,T("显示条件"),T("始终显示"));
                         foreach(var effect in opt.effects)
                         {
-                            Btn(list,VarName(effect.var),9,y,130,36,()=>Pick(T("变更变量"),P.variables.Select(v=>v.id),k=>effect.var=k,VarName));
-                            Btn(list,effect.op=="Add"?"+ / −":T("赋值"),144,y,60,36,()=>{effect.op=effect.op=="Add"?"Set":"Add";Commit();});
-                            Number(list,effect.value,210,y,82,v=>effect.value=v);
-                            Btn(list,"",298,y,36,36,()=>{opt.effects.Remove(effect);Commit();},"close");y+=43;
+                            string add=VarType(effect.var)=="string"?L("追加","Append"):"+ / −";
+                            Btn(list,VariableLabel(effect.var),9,y,200,36,()=>Pick(T("变更变量"),P.variables.Select(v=>v.id),k=>SetOperand(effect,k),VariableLabel));
+                            Btn(list,effect.op=="Add"?add:T("赋值"),214,y,78,36,()=>{effect.op=effect.op=="Add"?"Set":"Add";Commit();});
+                            Btn(list,"",298,y,36,36,()=>{opt.effects.Remove(effect);Commit();},"close");y+=42;
+                            OperandField(list,effect,9,y,325);y+=46;
                         }
-                        Btn(list,T("选择后修改变量"),9,y,325,35,()=>Pick(T("修改变量"),P.variables.Select(v=>v.id),k=>opt.effects.Add(new Effect{var=k,value=1}),VarName),"add");y+=43;
+                        Btn(list,T("选择后修改变量"),9,y,325,35,()=>Pick(T("修改变量"),P.variables.Select(v=>v.id),k=>opt.effects.Add(new Effect{var=k,op=VarType(k)=="string"?"Set":"Add",value=VarType(k)=="int"?1:0,floatValue=VarType(k)=="float"?1:0}),VariableLabel),"add");y+=43;
                     }
                     Btn(list,T("添加选项"),9,y,325,40,()=>{n.options.Add(new Option{id=ID(),text=T("新选项")});Commit();},"add",Accent);
                     y+=54;break;
-                case "If":TestUI(n.test??=new Test(),false);break;
+                case "If":y=ConditionFields(list,n.test??=new Test(),9,y,327,T("比较变量"));break;
                 case "Block":
                     y=CommandList(n,list,y);
                     Btn(list,T("添加步骤"),10,y,155,38,()=>AddStep(n),"add",Tile);

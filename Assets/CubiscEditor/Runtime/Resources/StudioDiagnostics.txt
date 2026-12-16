@@ -11,7 +11,20 @@ ID 为空或重复|Missing or duplicate ID
 视频帧数或帧率无效|Invalid video length or rate
 应使用工作区内的相对路径|Use a workspace-relative path
 变量上下限或初值无效|Invalid range or initial value
-当前只支持本局整数变量|Use a per-run integer variable
+变量名称无效或重复|Invalid or duplicate variable name
+变量类型、范围或初值无效|Invalid variable type, range or initial value
+浮点值必须为有限数|A float must be finite
+字符串不能为 null|A string cannot be null
+字符串只支持等于和不等于|Strings only support equality and inequality
+未定义的占位符|Unknown placeholder
+缺少变体列表|Missing variant list
+变体 ID 为空或重复|Missing or duplicate variant ID
+变体台词为空|Empty variant text
+变体缺少触发条件|Missing variant trigger
+变体未关联直接连入的选项|Connect the selected choice directly to this block
+只有对白可以设置变体|Only dialogue can have variants
+子图资产必须包含变体引用的选择节点|The subgraph asset must include the choice referenced by this variant
+未知比较符|Unknown comparison
 分镜时长应大于零|The sequence must have a positive duration
 缺少片段列表|Missing clip list
 时间超出分镜范围|Clip outside sequence

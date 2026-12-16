@@ -31,12 +31,13 @@ namespace Cubisc.Story
             if (Current == null || !string.IsNullOrEmpty(Error))
                 throw new InvalidOperationException("当前没有可保存的剧情位置");
             // Whitelisted runtime state only. Never serialize authoring data, absolute
-            // paths, localized text, machine/user data, or native audio handles.
+            // paths, localized text or native audio handles. String variables
+            // contain the player's actual in-game values, in plain text.
             var vars = new JObject();
-            foreach (var key in declarations.Keys) vars[key] = Values[key];
+            foreach (var v in declarations.Values) vars[v.id] = live.Capture(v);
             var state = new JObject
             {
-                ["saveVersion"] = 3,
+                ["saveVersion"] = 4,
                 ["projectId"] = project.projectId,
                 ["revisionId"] = project.revisionId,
                 // Unsaved test projects have no numeric revision.
@@ -61,8 +62,11 @@ namespace Cubisc.Story
                 ["backgroundVideoMs"] = BackgroundVideoMs,
                 ["dialogVisible"] = DialogVisible,
                 ["speechId"] = LastSpeech?.id ?? "",
+                ["variantId"] = SpeechVariantId,
+                ["speechVars"] = speechVars.DeepClone(),
                 ["elapsedMs"] = ElapsedMs
             };
+            if (Scene.Playing) state["sceneFade"] = Scene.Save();
             if (withChoices) state["choices"] = CaptureChoices();
             return state;
         }
@@ -94,7 +98,7 @@ namespace Cubisc.Story
             long revision = state["revisionId"] == null ? 0 : Number(state["revisionId"]);
             // A later revision can restore an earlier slot only if every stable reference
             // below is still valid. A display-only edit should never invalidate a slot.
-            if (Number(state["saveVersion"]) != 3 || Text(state["projectId"]) != project.projectId ||
+            if (Number(state["saveVersion"]) != 4 || Text(state["projectId"]) != project.projectId ||
                 revision < 0 || revision > project.revisionId ||
                 (revision == 0 && Text(state["contentVersion"]) != project.contentVersion))
                 throw new InvalidDataException("存档项目或内容版本不匹配，请先迁移存档");
@@ -107,13 +111,8 @@ namespace Cubisc.Story
                 throw new InvalidDataException("存档结构无效");
 
             // Verify the entire snapshot before modifying even a single live value.
-            var loadedValues = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (var v in declarations.Values)
-            {
-                long raw = Number(vars[v.id]);
-                if (raw < v.min || raw > v.max) throw new InvalidDataException("变量超出范围 " + v.id);
-                loadedValues.Add(v.id, (int)raw);
-            }
+            var loadedValues = new VariableSet();
+            foreach (var v in declarations.Values) VariableSet.Read(v, vars[v.id], loadedValues);
             long visit = Number(cursor["visit"]);
             if (visit <= 0 || visit > long.MaxValue - InstructionLimit)
                 throw new InvalidDataException("存档访问序号无效");
@@ -169,6 +168,7 @@ namespace Cubisc.Story
             var images = new HashSet<string>(StringComparer.Ordinal);
             if (visual.Length != 0) images.Add(visual);
             if (scene.Length != 0) images.Add(scene);
+            var fade = SceneFade.Read(scene, state["sceneFade"], images);
             if (cast != null)
                 foreach (var actor in cast.cast)
                 {
@@ -184,7 +184,7 @@ namespace Cubisc.Story
             if (state["dialogVisible"] != null && state["dialogVisible"].Type != JTokenType.Boolean)
                 throw new InvalidDataException("存档对话框状态无效");
             bool showDialog = state.Value<bool?>("dialogVisible") ?? true;
-            string speechId = state["speechId"] == null ? "" : Text(state["speechId"]);
+            string speechId = Text(state["speechId"]);
             Step speech = loadedStep?.op == "Say" ? loadedStep : null;
             if (speechId.Length != 0)
             {
@@ -197,10 +197,22 @@ namespace Cubisc.Story
                 if (speech?.id != speechId || (loadedStep?.op == "Say" && speech != loadedStep))
                     throw new InvalidDataException("存档对白已失效");
             }
+            string variant = Text(state["variantId"]);
+            if (!(state["speechVars"] is JObject inputs) ||
+                (speechId.Length == 0 && (speech != null || variant.Length != 0 || inputs.Count != 0)))
+                throw new InvalidDataException("存档对白变量无效");
+            foreach (var item in inputs)
+            {
+                if (!declarations.TryGetValue(item.Key, out var declaration))
+                    throw new InvalidDataException("存档对白变量已失效");
+                VariableSet.Read(declaration, item.Value);
+            }
+            string speaker = SavedSpeechText(project, state, true, speech);
+            string lineText = SavedSpeechText(project, state, false, speech);
             if (state["focusActive"]?.Type != JTokenType.Boolean)
                 throw new InvalidDataException("存档立绘聚焦状态无效");
             bool focused = (bool)state["focusActive"];
-            string focus = focused ? ResolveFocus(cast, speech) : "";
+            string focus = focused ? ResolveFocus(cast, speech, speaker) : "";
             if (focused && focus.Length == 0) throw new InvalidDataException("存档立绘聚焦角色已失效");
             var board = state["board"] as JObject;
             var time = state["elapsedMs"] ?? board?["timeMs"];
@@ -242,12 +254,11 @@ namespace Cubisc.Story
             stepIndex = indexInBlock;
             Options.Clear();
             Options.AddRange(visible);
-            Values.Clear();
-            foreach (var pair in loadedValues) Values.Add(pair.Key, pair.Value);
+            live.CopyFrom(loadedValues);
             choices.Clear();
             choices.AddRange(loadedChoices);
             VisualAssetId = visual;
-            SceneAssetId = scene;
+            Scene = fade;
             Cast = cast;
             Focus = focus;
             BackgroundBoard = sequence;
@@ -256,6 +267,10 @@ namespace Cubisc.Story
             BackgroundVideoMs = videoMs;
             DialogVisible = showDialog;
             LastSpeech = speech;
+            SpeechVariantId = variant;
+            speechVars = inputs;
+            SpeechText = lineText;
+            SpeechSpeaker = speaker;
             ElapsedMs = (int)elapsed;
             Visit = visit;
             Error = "";

@@ -17,6 +17,9 @@ namespace Cubisc.Presentation
         readonly DialogueSkin skin;
         readonly Func<string, Texture2D> load;
         readonly Font font;
+        SceneFade fade;
+        RawImage incoming;
+        RawImage[] outgoing;
         float Width => Mathf.Max(1, parent.rect.width);
         float Height => Mathf.Max(1, parent.rect.height);
         float Unit => Mathf.Min(Width / 1920f, Height / 1080f);
@@ -92,23 +95,65 @@ namespace Cubisc.Presentation
             scroller.movementType = ScrollRect.MovementType.Clamped;
         }
 
-        public void DrawScene(StoryRunner run) => DrawScene(run.SceneAssetId, run.Cast, run.Focus);
+        public void DrawScene(StoryRunner run) => DrawScene(run.SceneAssetId, run.Cast, run.Focus, run.Scene);
 
-        public void DrawScene(string sceneAssetId, Step cast, string focus)
+        /// <summary>Advance only the background images, without rebuilding dialogue or portraits.</summary>
+        public void TickScene(float deltaSeconds)
         {
+            if (fade == null) return;
+            fade.Tick(deltaSeconds);
+            ApplyFade();
+        }
+
+        void ApplyFade()
+        {
+            if (fade == null) return;
+            float remaining = 1 - fade.Opacity;
+            if (incoming) incoming.color = new Color(1, 1, 1, fade.Opacity);
+            // RawImage blends source-over. Compensate for the layers above so an
+            // equal-duration dissolve does not dip to black at the midpoint.
+            for (int i = (outgoing?.Length ?? 0) - 1; i >= 0; --i)
+            {
+                var image = outgoing[i];
+                if (!image) continue;
+                float weight = i < fade.SourceCount ? fade.SourceWeight(i) : 0;
+                image.enabled = weight > 0 && remaining > 0;
+                if (image.enabled) image.color = new Color(1, 1, 1, Mathf.Clamp01(weight / remaining));
+                else image.texture = null;
+                remaining -= weight;
+            }
+            if (fade.SourceCount == 0) outgoing = null;
+            if (!fade.Playing) fade = null;
+        }
+
+        public void DrawScene(string sceneAssetId, Step cast, string focus, SceneFade transition = null)
+        {
+            fade = transition?.Playing == true ? transition : null;
+            incoming = null;
+            outgoing = null;
             var background = TextureFor(sceneAssetId);
-            if (!background && (cast?.cast == null || cast.cast.Count == 0)) return;
+            if (!background && fade == null && (cast?.cast == null || cast.cast.Count == 0)) return;
             float w = Width, h = Height;
             var scene = RectAt(parent, "Scene", 0, 0, w, h);
             scene.gameObject.AddComponent<RectMask2D>();
-            if (background)
+            RawImage Cover(Texture2D texture, string name)
             {
+                if (!texture) return null;
                 // Crop the longer dimension about the centre; never squash a backdrop.
-                var image = Paint(RectAt(scene, "Background", 0, 0, w, h), background, Color.black);
-                float ratio = (w / h) / ((float)background.width / background.height);
+                var image = Paint(RectAt(scene, name, 0, 0, w, h), texture, Color.black);
+                float ratio = (w / h) / ((float)texture.width / texture.height);
                 float u = Mathf.Min(1, ratio), v = Mathf.Min(1, 1 / ratio);
                 image.uvRect = new Rect((1 - u) * .5f, (1 - v) * .5f, u, v);
+                return image;
             }
+            if (fade?.SourceCount > 0)
+            {
+                outgoing = new RawImage[fade.SourceCount];
+                for (int i = 0; i < outgoing.Length; ++i)
+                    outgoing[i] = Cover(TextureFor(fade.SourceId(i)), "Previous." + i);
+            }
+            incoming = Cover(background, "Background");
+            ApplyFade();
             if (cast?.cast == null || cast.cast.Count == 0) return;
 
             var visible = new List<(Portrait actor, Texture2D image)>(cast.cast.Count);
@@ -194,9 +239,10 @@ namespace Cubisc.Presentation
         }
 
         public void Options(StoryRunner run, Action<string, long> choose) =>
-            Options(run.Current.title, run.Options, run.Visit, choose);
+            Options(run.FormatText(run.Current.title), run.Options, run.Visit, choose, run.FormatText);
 
-        public void Options(string title, IReadOnlyList<Option> items, long visit, Action<string, long> choose)
+        public void Options(string title, IReadOnlyList<Option> items, long visit, Action<string, long> choose,
+                            Func<string, string> format = null)
         {
             if (items == null || items.Count == 0) return;
             float w = Width, h = Height, u = Unit;
@@ -219,7 +265,7 @@ namespace Cubisc.Presentation
                 var row = RectAt(list, "Option." + item.id, 0, total, width, 1);
                 float inset = Mathf.Min(width * .13f, 1.8f * size);
                 var label = RectAt(row, "Caption", inset, 0, width - 2 * inset, 1);
-                var caption = Label(label, item.text, size, color, TextAnchor.MiddleCenter);
+                var caption = Label(label, format == null ? item.text : format(item.text), size, color, TextAnchor.MiddleCenter);
                 float height = Mathf.Max(86 * u, caption.preferredHeight + 1.25f * size);
                 row.sizeDelta = new Vector2(width, height);
                 label.sizeDelta = new Vector2(width - 2 * inset, height);

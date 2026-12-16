@@ -20,7 +20,7 @@ namespace Cubisc.Studio
     [DisallowMultipleComponent]
     public sealed partial class StudioApp : MonoBehaviour
     {
-        public const string StudioVersion = "0.4.0";
+        public const string StudioVersion = "0.4.1";
         sealed class Desk {public string page;}
         readonly struct Navigate { public readonly string name; public Navigate(string n){ name=n; } }
         readonly struct Notice { public readonly string text; public readonly bool error; public Notice(string s,bool e){text=s;error=e;} }

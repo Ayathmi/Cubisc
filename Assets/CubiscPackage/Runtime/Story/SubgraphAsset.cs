@@ -80,6 +80,18 @@ namespace Cubisc.Story
                     step.id = Find("S", step.id);
                     step.commandId = Find("S", step.commandId);
                     step.textId = "";
+                    // Variant IDs are scoped to their step. The source belongs
+                    // to this instance, just like an ordinary internal edge.
+                    foreach (var rule in step.variants)
+                    {
+                        if (!string.IsNullOrEmpty(rule.nodeId))
+                        {
+                            rule.nodeId = Find("N", rule.nodeId);
+                            if (rule.nodeId.Length == 0)
+                                throw new ArgumentException("子图资产必须包含变体引用的选择节点");
+                        }
+                        rule.textId = "";
+                    }
                 }
                 // A nested linked group has its own source namespace.
                 if (node.prefabBindings != null)

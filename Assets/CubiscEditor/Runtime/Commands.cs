@@ -23,11 +23,11 @@ namespace Cubisc.Studio
                 "Wait"=>"等待","DialogVisibility"=>"对话框显隐",_=>op})};
         static string StepIcon(string op)=>Array.IndexOf(Ops,op)>=0?"cmd"+op:"folderOpen";
         static string StepHelp(string op)=>op switch {
-            "Say"=>L("说话人留空表示旁白。可为这句对白单独指定突显角色，优先于立绘的跟随设置。","Leave the speaker empty for narration. A focus override applies to this line only and takes priority over speaker tracking."),
+            "Say"=>L("说话人留空表示旁白。可用 {变量名}、按选项或变量匹配变体，也可单独指定突显角色。","Leave the speaker empty for narration. Use {name} to show a variable. Match variants by choice or variable, and override portrait focus per line."),
             "SetScene"=>L("选择场景底图，显示在立绘和 CG 后方。直到下一条设置背景指令才会更换。选择清除可移除底图。","Set the backdrop behind portraits and CG. It persists until another background command changes or clears it."),
             "SetCast"=>L("按列表顺序从左到右排列角色。间距可为负数。开启跟随后，发言者突显，其余角色变暗并下沉。空列表会清除立绘。","Place portraits from left to right. Negative spacing brings them closer. Follow the speaker to dim and lower others. An empty list clears the cast."),
-            "Add"=>L("对当前变量加上指定整数。输入负数可扣减，结果会限制在变量上下限内。","Add a signed integer to the current value. A negative value subtracts. The variable limits still apply."),
-            "Set"=>L("直接将变量改为指定整数。后续分支将使用新值进行判断。","Assign an integer within the variable limits. Subsequent branches use this value."),
+            "Add"=>L("整数和浮点数可加减，结果限制在变量上下限内。字符串会在末尾追加文字。","Add or subtract numbers within their limits, or append text to a string."),
+            "Set"=>L("设置整数、浮点数或字符串的当前值。后续分支和对白使用新值。","Set an integer, float or string. Later dialogue and branches use the new value."),
             "ShowCG"=>L("从资产库选择静态画面。它会保留在对白背后，直到被替换或隐藏。","Choose an image to stay behind dialogue until replaced or hidden."),
             "HideCG"=>L("立即清除当前 CG 背景。正在播放的分镜和视频继续运行。","Clear the static backdrop immediately. Sequences and movies keep playing."),
             "PlayStoryboard"=>L("播放多轨分镜。后台模式会立即继续下一条指令，可在对白结束后插入中断分镜。","Play a sequence. Background mode continues the script immediately. Insert Stop sequence after a line of dialogue."),
@@ -116,7 +116,7 @@ namespace Cubisc.Studio
                 var step=n.steps[index];
                 bool folder=step.op=="Group",folded=foldedSteps.Contains(step.id);
                 float x=10+Indent(layout.Depth[index]);
-                string title=folder?step.commandName:StepName(step.op);
+                string title=folder?step.commandName:step.op=="Add"&&VarType(step.var)=="string"?L("追加字符串","Append text"):StepName(step.op);
                 string symbol=folder?(folded?"folderClosed":"folderOpen"):StepIcon(step.op);
                 var row=new CommandRow{index=index,top=y};rows.Add(row);
                 var header=Box(list,x,y,326-x-66,37,folder?"424242":Tile,"rounded",true);
@@ -150,11 +150,6 @@ namespace Cubisc.Studio
                 Label(list,label,x,y,85,36,14,Muted);
                 Btn(list,caption,x+87,y,w-87,36,action);y+=42;
             }
-            void TextField(string value,string tip,Action<string> apply,bool multi=false)
-            {
-                float h=multi?82:36;
-                Edit(list,value,x,y,w,h,s=>{apply(s);Commit(false);DrawGraph();},tip,multi);y+=h+6;
-            }
             void Playback()
             {
                 Value(L("播放方式","Playback"),step.background?L("后台播放","Background"):L("等待结束","Wait until end"),
@@ -166,10 +161,11 @@ namespace Cubisc.Studio
             switch(step.op)
             {
                 case "Say":
-                    TextField(step.speaker,T("角色名，留空为旁白"),v=>step.speaker=v);
-                    TextField(step.text,T("输入台词"),v=>{step.text=v;step.textId="";},true);
+                    StoryField(list,step.speaker,T("角色名，留空为旁白"),x,y,w,36,v=>step.speaker=v);y+=42;
+                    StoryField(list,step.text,T("输入台词"),x,y,w,82,v=>{step.text=v;step.textId="";},true);y+=88;
                     Value(L("突显角色","Focus"),string.IsNullOrEmpty(step.focus)?L("沿用立绘设置","Use cast settings"):step.focus,
                         ()=>PickPortraitFocus(n,step));
+                    y=DialogueVariants(n,step,list,x,y,w);
                     break;
                 case "SetScene":
                     y=SceneSettings(n,step,list,x,y,w);
@@ -178,8 +174,8 @@ namespace Cubisc.Studio
                     y=CastSettings(n,step,list,x,y,w);
                     break;
                 case "Set":case "Add":
-                    Value(T("变量"),VarName(step.var),()=>Pick(T("变量"),P.variables.Select(v=>v.id),k=>step.var=k,VarName));
-                    Number(list,step.value,x,y,w,v=>step.value=v);y+=42;break;
+                    Value(T("变量"),VariableLabel(step.var),()=>Pick(T("变量"),P.variables.Select(v=>v.id),k=>SetOperand(step,k),VariableLabel));
+                    OperandField(list,step,x,y,w);y+=42;break;
                 case "DialogVisibility":
                     Value(T("对话框"),T(step.value==0?"隐藏":"显示"),()=>{step.value=1-step.value;Commit();});break;
                 case "Wait":

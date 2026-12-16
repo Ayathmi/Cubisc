@@ -102,6 +102,59 @@ namespace Cubisc.Story.Tests
             Check(run.Ended && run.Current.id == "alone" && book.Log.Count == 5, "new route replaces old tail");
         }
 
+        static void TypedHistory(StorySaveStore store)
+        {
+            var p = new StoryProject { projectId = "typed", entry = "menu", revisionId = 1 };
+            var name = new Variable { id = "who", name = "name", type = "string", stringDefault = "Lin" };
+            var price = new Variable { id = "cost", name = "price", type = "float", floatDefault = 2.5f };
+            p.variables.Add(name);
+            p.variables.Add(price);
+            var menu = new Node { id = "menu", type = "Choice", title = "{name}", options = {
+                new Option { id = "yes", target = "return", text = "Buy for {price}", effects = {
+                    new Effect { op = "Set", var = name.id, stringValue = "Yue" },
+                    new Effect { var = price.id, floatValue = -1.25f }
+                }},
+                new Option { id = "no", target = "return", text = "Leave" }
+            }};
+            var greeting = new Step { id = "greet", speaker = "{name}", text = "Hello", variants = {
+                new DialogueVariant { id = "thanks", nodeId = menu.id, optionId = "yes", text = "Thanks {name} · {price}",
+                    condition = new Test { var = name.id, op = "eq", stringValue = "Yue" } }
+            }};
+            p.nodes.Add(menu);
+            p.nodes.Add(new Node { id = "return", steps = {
+                greeting, new Step { id = "set", op = "Set", var = name.id, stringValue = "Ming" },
+                new Step { id = "after", text = "{name}" }
+            }, next = "end" });
+            p.nodes.Add(new Node { id = "end", type = "End", text = "Bye {name}" });
+            var book = new DialoguePlayback(p);
+            book.Record();
+            Select(book, "yes");
+            const string line = "Thanks Yue · 1.25";
+            Check(book.Log[0].Text == "Buy for 2.5" && book.Log[1].Text == line, "effect timing");
+            book.AutoSeconds = .1f;
+            book.SecondsPerCharacter = .1f;
+            book.SetMode(ReadMode.Auto);
+            Check(book.Tick(.8f) == ReadAction.None && book.Tick(1.5f) == ReadAction.Advance, "resolved reading length");
+            string slot = store.SaveDialogue(book);
+            Next(book);
+            Next(book);
+            store.QuickSave(book);
+            Check(book.Log[1].Text == line && book.Log.Last().Text == "Bye Ming", "frozen interpolation");
+            StoryGraph.RenameVariable(p, name, "姓名");
+            p.revisionId++;
+            var resumed = new DialoguePlayback(p);
+            store.QuickLoad(resumed);
+            Check(resumed.Log[0].Speaker == "Lin" && resumed.Log[0].Text == "Buy for 2.5" &&
+                resumed.Log[1].Speaker == "Yue" && resumed.Log[1].Text == line && resumed.Log[2].Text == "Ming",
+                "typed history after rename");
+            Check(store.ForProject(p.projectId, p).Single(e => e.Id == slot).Caption.Contains(line), "typed save title");
+            resumed.Jump(1);
+            Check(resumed.Runner.SpeechText == line && resumed.Runner.ValueText(name.id) == "Yue", "restored variant");
+            resumed.Jump(0);
+            Select(resumed, "no");
+            Check(resumed.Runner.SpeechText == "Hello" && resumed.Runner.SpeechSpeaker == "Lin", "reselected fallback");
+        }
+
         public static string Run()
         {
             string root = Path.Combine(Path.GetTempPath(), "CubiscDialogue-" + Guid.NewGuid().ToString("N"));
@@ -169,7 +222,8 @@ namespace Cubisc.Story.Tests
                 store.QuickLoad(other);
                 Check(other.Runner.Step?.id == "say.ask" && resumed.Runner.Current.id == "alone" &&
                     store.ForProject("B").Single().Quick && store.ForProject("A").Count() == 3, "project isolation");
-                return "Dialogue PASS | auto, fast-forward, rewind, branch replay, log IDs, manual and quick slots, project isolation";
+                TypedHistory(store);
+                return "Dialogue PASS | auto, fast-forward, rewind, typed variants, log IDs, manual and quick slots, project isolation";
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }

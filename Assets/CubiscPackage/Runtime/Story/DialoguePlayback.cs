@@ -18,9 +18,8 @@ namespace Cubisc.Story
             internal Node node;
             internal Step step;
             internal long visit;
-            internal Option choice;
-            public string Speaker => step == null ? node.title : step.speaker;
-            public string Text => step != null ? step.text : node.type == "Choice" ? choice?.text ?? "…" : node.text;
+            public string Speaker { get; internal set; }
+            public string Text { get; internal set; }
             public bool IsChoice => node.type == "Choice";
         }
 
@@ -62,6 +61,9 @@ namespace Cubisc.Story
             if (Runner.Step?.op != "Say" && Runner.Options.Count == 0 && !Runner.Ended) return;
             if (Runner.Options.Count != 0 || Runner.Ended) SetMode(ReadMode.Manual);
             var item = new Line { node = Runner.Current, step = Runner.Step, visit = Runner.Visit,
+                Speaker = Runner.Step == null ? Runner.FormatText(Runner.Current.title) : Runner.SpeechSpeaker,
+                Text = Runner.Step != null ? Runner.SpeechText :
+                    Runner.Current.type == "Choice" ? "…" : Runner.FormatText(Runner.Current.text),
                 state = Runner.CaptureState(false) };
             // All prior decisions form a prefix of the current route. Store them only once.
             if (lines.Count > 0 && At(lines[lines.Count-1])) lines[lines.Count-1] = item;
@@ -71,8 +73,11 @@ namespace Cubisc.Story
         public bool Choose(string id, long visit)
         {
             var option = Runner.Options.Find(o => o.id == id);
-            if (option == null || !Runner.TryChoose(id, visit)) return false;
-            if (lines.Count > 0 && lines[lines.Count-1].visit == visit) lines[lines.Count-1].choice = option;
+            if (option == null) return false;
+            // The option may change variables that appear in its own caption.
+            string caption = Runner.FormatText(option.text);
+            if (!Runner.TryChoose(id, visit)) return false;
+            if (lines.Count > 0 && lines[lines.Count-1].visit == visit) lines[lines.Count-1].Text = caption;
             SetMode(ReadMode.Manual);
             return true;
         }
@@ -91,7 +96,7 @@ namespace Cubisc.Story
             if (Runner.Options.Count > 0 || Runner.Ended) { SetMode(ReadMode.Manual); return ReadAction.None; }
             if (Mode == ReadMode.Auto && Runner.Step?.op != "Say") return ReadAction.None;
             float delay = Mode == ReadMode.Auto
-                ? Math.Max(.1f, AutoSeconds + (Runner.Step?.text?.Length ?? 0) * SecondsPerCharacter)
+                ? Math.Max(.1f, AutoSeconds + (Runner.SpeechText?.Length ?? 0) * SecondsPerCharacter)
                 : Math.Max(.04f, FastSeconds);
             if (elapsed < delay) return ReadAction.None;
             elapsed = 0;
@@ -107,7 +112,7 @@ namespace Cubisc.Story
             saved["choices"] = Runner.CaptureChoices(item.visit);
             Runner.Restore(saved.ToString(Formatting.None));
             lines.RemoveRange(index+1, lines.Count-index-1);
-            item.choice = null;
+            if (item.IsChoice) item.Text = "…";
             SetMode(continuous && Runner.Options.Count == 0 ? ReadMode.Rewind : ReadMode.Manual);
         }
 
@@ -153,8 +158,20 @@ namespace Cubisc.Story
                         (step == null && n.type != "Choice" && n.type != "End"))
                         throw new InvalidDataException("Invalid history cursor");
                     var line = new Line { state=data, node=n, step=step, visit=visit };
-                    if (n.type == "Choice" && decisions.TryGetValue(visit,out string id))
-                        line.choice = n.options.Find(o=>o.id==id);
+                    if (step != null)
+                    {
+                        line.Speaker = StoryRunner.SavedSpeechText(project, data, true, step);
+                        line.Text = StoryRunner.SavedSpeechText(project, data, false, step);
+                    }
+                    else
+                    {
+                        line.Speaker = StoryRunner.SavedText(project, data, n.title);
+                        string text = n.text;
+                        if (line.IsChoice)
+                            text = decisions.TryGetValue(visit, out string id)
+                                ? n.options.Find(o => o.id == id)?.text ?? "…" : "…";
+                        line.Text = StoryRunner.SavedText(project, data, text);
+                    }
                     restored.Add(line);
                     last = visit;
                 }

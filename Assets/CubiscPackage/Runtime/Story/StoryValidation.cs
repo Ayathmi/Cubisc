@@ -6,7 +6,20 @@ namespace Cubisc.Story
     internal static class StoryValidation
     {
         static bool Empty(string id) => string.IsNullOrWhiteSpace(id);
-        static bool Finite(float value) => !(float.IsNaN(value) || float.IsInfinity(value));
+        internal static bool Finite(float value) => !(float.IsNaN(value) || float.IsInfinity(value));
+
+        internal static bool ValidDeclaration(Variable v)
+        {
+            if (v.scope != "run") return false;
+            switch (v.type)
+            {
+                case "int": return v.min <= v.@default && v.@default <= v.max;
+                case "float": return Finite(v.floatMin) && Finite(v.floatDefault) && Finite(v.floatMax) &&
+                    v.floatMin <= v.floatDefault && v.floatDefault <= v.floatMax;
+                case "string": return v.stringDefault != null;
+                default: return false;
+            }
+        }
         static bool Rgb(string value)
         {
             if (value == null || value.Length != 6) return false;
@@ -17,7 +30,7 @@ namespace Cubisc.Story
         }
 
         // No expressions are compiled or evaluated from source text.
-        internal static bool Compare(int lhs, string op, int rhs)
+        internal static bool Compare(double lhs, string op, double rhs)
         {
             switch (op)
             {
@@ -28,6 +41,16 @@ namespace Cubisc.Story
                 case "eq": case "=": case "==": return lhs == rhs;
                 case "ne": case "neq": case "!=": case "≠": return lhs != rhs;
                 default: throw new InvalidOperationException("未知比较符 " + op);
+            }
+        }
+
+        internal static bool Compare(string lhs, string op, string rhs)
+        {
+            switch (op)
+            {
+                case "eq": case "=": case "==": return lhs == rhs;
+                case "ne": case "neq": case "!=": case "≠": return lhs != rhs;
+                default: throw new InvalidOperationException("字符串只支持等于和不等于");
             }
         }
 
@@ -53,6 +76,9 @@ namespace Cubisc.Story
             var nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
             var media = new Dictionary<string, Media>(StringComparer.Ordinal);
             var variables = new HashSet<string>(StringComparer.Ordinal);
+            var declarations = new Dictionary<string, Variable>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var uniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var boards = new HashSet<string>(StringComparer.Ordinal);
             var steps = new HashSet<string>(StringComparer.Ordinal);
             bool Unique(string id, string label, HashSet<string> ids)
@@ -98,15 +124,58 @@ namespace Cubisc.Story
                 if (wait != "Accepted" && wait != "Started" && wait != "Ended")
                     errors.Add(label + " 等待方式无效 " + wait);
             }
-            void CheckVar(string label, string id)
+            void CheckText(string label, string text)
             {
-                if (!variables.Contains(id)) errors.Add(label + " 缺少变量 " + id);
+                StoryText.Expand(text, name =>
+                {
+                    if (!names.Contains(name)) errors.Add(label + " 未定义的占位符 {" + name + "}");
+                    return null;
+                }, true);
+            }
+            Variable CheckVar(string label, Operand input)
+            {
+                if (Empty(input?.var) || !declarations.TryGetValue(input.var, out var declaration))
+                {
+                    errors.Add(label + " 缺少变量 " + input?.var);
+                    return null;
+                }
+                if (declaration.type == "float" && !Finite(input.floatValue)) errors.Add(label + " 浮点值必须为有限数");
+                if (declaration.type == "string" && input.stringValue == null) errors.Add(label + " 字符串不能为 null");
+                return declaration;
             }
             void CheckCondition(string label, Test test)
             {
-                CheckVar(label, test?.var);
-                try { Compare(0, test?.op, 0); }
+                var declaration = CheckVar(label, test);
+                if (declaration == null) return;
+                try
+                {
+                    if (declaration.type == "string") Compare("", test.op, "");
+                    else Compare(0, test.op, 0);
+                }
                 catch (InvalidOperationException e) { errors.Add(label + " " + e.Message); }
+            }
+            void CheckSpeech(string label, Node owner, Step line)
+            {
+                if (Empty(line.text) && Empty(line.textId)) errors.Add(label + " 台词为空");
+                CheckText(label, line.speaker);
+                CheckText(label, line.text);
+                if (line.variants == null) { errors.Add(label + " 缺少变体列表"); return; }
+                var variantIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var rule in line.variants)
+                {
+                    if (!Unique(rule?.id, label + " 变体", variantIds)) continue;
+                    string item = label + " / " + rule.id;
+                    if (Empty(rule.text) && Empty(rule.textId)) errors.Add(item + " 变体台词为空");
+                    CheckText(item, rule.text);
+                    bool byOption = !Empty(rule.nodeId) || !Empty(rule.optionId);
+                    bool byValue = !Empty(rule.condition?.var);
+                    if (!byOption && !byValue) errors.Add(item + " 变体缺少触发条件");
+                    if (byValue) CheckCondition(item, rule.condition);
+                    if (byOption && (Empty(rule.nodeId) || Empty(rule.optionId) ||
+                        !nodes.TryGetValue(rule.nodeId, out var source) || source.type != "Choice" ||
+                        source.options?.Exists(o => o?.id == rule.optionId && o.target == owner.id) != true))
+                        errors.Add(item + " 变体未关联直接连入的选项");
+                }
             }
 
             if (Empty(p.projectId)) errors.Add("缺少项目 ID");
@@ -135,13 +204,18 @@ namespace Cubisc.Story
                 if (ui.optionFontSize < 12 || ui.optionFontSize > 60) errors.Add("选项字号应在 12 到 60 之间");
                 if (ui.dialogHeight < 160 || ui.dialogHeight > 540) errors.Add("对话框高度应在 160 到 540 之间");
                 if (ui.optionWidth < 280 || ui.optionWidth > 1680) errors.Add("选项宽度应在 280 到 1680 之间");
+                if (ui.sceneFadeInMs < 0 || ui.sceneFadeInMs > SceneFade.MaxMs ||
+                    ui.sceneFadeOutMs < 0 || ui.sceneFadeOutMs > SceneFade.MaxMs)
+                    errors.Add($"默认背景淡入淡出时长应在 0 到 {SceneFade.MaxMs} 毫秒之间");
             }
             foreach (var v in p.variables)
             {
                 if (!Unique(v?.id, "变量", variables)) continue;
-                if (v.min > v.max || v.@default < v.min || v.@default > v.max)
-                    errors.Add(v.id + " 变量上下限或初值无效");
-                if (v.type != "int" || v.scope != "run") errors.Add(v.id + " 当前只支持本局整数变量");
+                declarations.Add(v.id, v);
+                if (!StoryText.ValidName(v.DisplayName) || !uniqueNames.Add(v.DisplayName))
+                    errors.Add(v.id + " 变量名称无效或重复");
+                names.Add(v.DisplayName);
+                if (!ValidDeclaration(v)) errors.Add(v.id + " 变量类型、范围或初值无效");
             }
             foreach (var b in p.boards)
             {
@@ -187,6 +261,8 @@ namespace Cubisc.Story
             foreach (var n in nodes.Values)
             {
                 if (n.options == null || n.steps == null) { errors.Add(n.id + " 缺少步骤或选项列表"); continue; }
+                if (n.type == "Choice" || n.type == "End") CheckText(n.id, n.title);
+                CheckText(n.id, n.text);
                 foreach (var edge in StoryGraph.Edges(n))
                     if (Empty(edge.Target) || !nodes.TryGetValue(edge.Target, out var target) || target.type == "Subgraph")
                         errors.Add(n.id + " / " + edge.Port + " 未连接到有效的剧情节点");
@@ -204,6 +280,7 @@ namespace Cubisc.Story
                             if (!Unique(item?.id, n.id + " 选项", optionIds)) continue;
                             string label = n.id + " / " + item.id;
                             if (Empty(item.text) && Empty(item.textId)) errors.Add(label + " 选项文本为空");
+                            CheckText(label, item.text);
                             if (Empty(item.condition?.var)) alwaysAvailable = true;
                             else CheckCondition(label, item.condition);
                             if (item.effects == null) { errors.Add(label + " 缺少效果列表"); continue; }
@@ -211,7 +288,7 @@ namespace Cubisc.Story
                             {
                                 if (effect == null || (effect.op != "Add" && effect.op != "Set"))
                                     errors.Add(label + " 未知变量操作");
-                                else CheckVar(label, effect.var);
+                                else CheckVar(label, effect);
                             }
                         }
                         if (!alwaysAvailable && Empty(n.fallback)) errors.Add(n.id + " 所有选项均有条件，需连接保底出口");
@@ -226,6 +303,8 @@ namespace Cubisc.Story
                             string label = n.id + " / " + step.id;
                             if (step.background && step.op != "PlayStoryboard" && step.op != "PlayVideo")
                                 errors.Add(label + " 此指令不支持后台播放");
+                            if (step.op != "Say" && step.variants?.Count > 0)
+                                errors.Add(label + " 只有对白可以设置变体");
                             switch (step.op)
                             {
                                 case "Group": case "HideCG": case "StopStoryboard": case "StopVideo": break;
@@ -233,15 +312,18 @@ namespace Cubisc.Story
                                     if (step.lane != "All" && step.lane != "SFX" && step.lane != "Music" && step.lane != "UI")
                                         errors.Add(label + " 声音通道无效 " + step.lane);
                                     break;
-                                case "Say":
-                                    if (Empty(step.text) && Empty(step.textId)) errors.Add(label + " 台词为空");
-                                    break;
-                                case "Add": case "Set": CheckVar(label, step.var); break;
+                                case "Say": CheckSpeech(label, n, step); break;
+                                case "Add": case "Set": CheckVar(label, step); break;
                                 case "DialogVisibility":
                                     if (step.value != 0 && step.value != 1) errors.Add(label + " 对话框可见性应为 0 或 1");
                                     break;
                                 case "Wait": if (step.durationMs < 0) errors.Add(label + " 等待时长不能为负"); break;
-                                case "SetScene": OptionalImage(label, step.assetId); break;
+                                case "SetScene":
+                                    OptionalImage(label, step.assetId);
+                                    if (step.fadeInMs < -1 || step.fadeInMs > SceneFade.MaxMs ||
+                                        step.fadeOutMs < -1 || step.fadeOutMs > SceneFade.MaxMs)
+                                        errors.Add(label + $" 背景淡入淡出时长应为默认或 0 到 {SceneFade.MaxMs} 毫秒");
+                                    break;
                                 case "SetCast": CheckCast(label, step); break;
                                 case "ShowCG": CheckAsset(label, step.assetId, "image"); break;
                                 case "PlayVideo": CheckAsset(label, step.assetId, "video"); break;

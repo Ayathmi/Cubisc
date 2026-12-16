@@ -6,7 +6,7 @@
 为当前路线设置结局并停止播放。|Finish this route with closing text.
 把同层节点收纳到一个可进入的子图。|Collect related nodes inside a nested graph.
 一个项目只有一个主入口。拖动右侧出口连到第一段，按 F5 检查起点。入口不需要输入。|Each project has one main entry. Connect its output to the first block and press F5. No incoming connection is required.
-在指令列表中添加对白或变量变更。执行完最后一项才沿出口继续，播放图标可从单条指令预览。|Add dialogue and variables to the command list. The next node runs after all steps finish. Use a step's play button to start there.
+在对白中用 {变量名} 显示当前值。可按前一节点的选项、变量或两者设置变体。按顺序取首条匹配的台词，否则使用原台词。预览选项时从上游选择节点开始。|Type {name} to display a variable. Set variants by the previous choice, a variable, or both. The first match wins. The original line is the fallback. Preview from the preceding choice to test both routes.
 为每个选项设置显示条件和去向。只有选择后才写入效果。所有选项都可能隐藏时，请连接保底出口。|Set a visibility condition and a destination for each choice. Effects apply only after selection. Add a fallback if every option can be hidden.
 选择变量、比较方式和阈值。成立时走上方出口，未成立时走下方出口。这里不会弹出选择框。|Choose a variable, comparison and threshold. The upper port runs on true and the lower on false. This branch needs no player input.
 连接出口到目标，不保存返回点。用于汇合路线或回到先前选择。循环中至少经过一次可等待的交互。|Connect the output directly to a destination. A jump has no return point. Include a dialogue or choice in a loop so the player can pause.

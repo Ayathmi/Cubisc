@@ -16,7 +16,7 @@ namespace Cubisc.Studio
             "lte" or "le" or "<=" or "≤"=>L("小于或等于","At most"),"lt" or "<"=>L("小于","Less than"),
             "eq" or "=" or "=="=>L("等于","Equal to"),"ne" or "neq" or "!=" or "≠"=>L("不等于","Not equal to"),_=>T("比较方式")};
         string Condition(Test t)=>t==null||string.IsNullOrEmpty(t.var)?T("未配置条件"):
-            VarName(t.var)+" "+CompareName(t.op)+" "+t.value;
+            VarName(t.var)+" "+CompareName(t.op)+" "+OperandText(t);
         string NodeSummary(Node node)
         {
             switch(node.type)
@@ -28,7 +28,7 @@ namespace Cubisc.Studio
                     var s=node.steps[0];
                     if(s.op=="SetScene")return ImageCaption(s.assetId,L("清除背景","Clear background"));
                     if(s.op=="SetCast")return s.cast?.Count>0?string.Join(" · ",s.cast.Select(a=>a.name)):L("清除立绘","Clear portraits");
-                    return StepName(s.op)+"  "+(s.op=="Add"||s.op=="Set"?VarName(s.var)+" "+s.value:s.op=="PlayStoryboard"?P.boards.Find(b=>b.id==s.boardId)?.DisplayName:s.op=="Group"?s.commandName:"");
+                    return StepName(s.op)+"  "+(s.op=="Add"||s.op=="Set"?VarName(s.var)+" "+OperandText(s):s.op=="PlayStoryboard"?P.boards.Find(b=>b.id==s.boardId)?.DisplayName:s.op=="Group"?s.commandName:"");
                 case "Choice":return string.Join(" / ",node.options.Select(o=>o.text+(string.IsNullOrEmpty(o.condition?.var)?"":" · "+Condition(o.condition))));
                 case "If":return Condition(node.test);
                 case "Subgraph":return inputs.TryGetValue(node.id,out var ins)?
@@ -46,7 +46,9 @@ namespace Cubisc.Studio
             void ShowList(string term)
             {
                 filter=term;Clear(list);list.anchoredPosition=Vector2.zero;
-                bool Match(Node n)=>string.IsNullOrWhiteSpace(term)||(Title(n)+" "+NodeSummary(n)+" "+string.Join(" ",n.steps.Select(x=>x.text))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+                bool Has(string value)=>value?.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+                bool Match(Node n)=>string.IsNullOrWhiteSpace(term)||Has(Title(n))||Has(NodeSummary(n))||
+                    n.steps.Any(x=>Has(x.speaker)||Has(x.text)||x.variants.Any(rule=>Has(rule.text)||Has(Condition(rule.condition))));
                 if(branchView){Route(list,Match);return;}
                 int i=0;
                 foreach(var n in P.nodes)
@@ -112,6 +114,8 @@ namespace Cubisc.Studio
         List<string> ReferencesFor(string kind,string id)
         {
             var refs=new List<string>();
+            string display=kind=="var"?VarName(id):null;
+            bool Uses(string text)=>display!=null&&StoryText.Contains(text,display);
             void Scan(List<Node> nodes,string prefix)
             {
             foreach(var n in nodes)
@@ -125,10 +129,13 @@ namespace Cubisc.Studio
                     path=Title(p)+" / "+path;parent=p.parent;
                 }
                 path=prefix+path;
+                if((n.type=="End"||n.type=="Choice")&&Uses(n.title))refs.Add(path+" · "+T("节点名称"));
+                if(n.type=="End"&&Uses(n.text))refs.Add(path+" · "+T("结局文字"));
                 if(kind=="var"&&n.type=="If"&&n.test?.var==id)refs.Add(path+" · "+T("条件分支"));
                 foreach(var o in n.options)
                 {
                     if(kind!="var")continue;
+                    if(Uses(o.text))refs.Add(path+" / "+o.text+" · "+T("选项文字"));
                     if(o.condition?.var==id)refs.Add(path+" / "+o.text+" · "+T("显示条件"));
                     if(o.effects.Any(e=>e.var==id))refs.Add(path+" / "+o.text+" · "+T("修改变量"));
                 }
@@ -138,6 +145,19 @@ namespace Cubisc.Studio
                     i++;
                     if(kind=="var"&&s.var==id&&(s.op=="Add"||s.op=="Set")||kind=="board"&&s.boardId==id||kind=="asset"&&s.assetId==id)
                         refs.Add(path+"   /   "+(string.IsNullOrWhiteSpace(s.commandId)?"":n.steps.Find(h=>h.id==s.commandId)?.commandName+" · ")+i+"  "+StepName(s.op));
+                    if(kind=="var"&&s.op=="Say")
+                    {
+                        var location=path+" / "+i+"  "+StepName(s.op);
+                        if(Uses(s.speaker)||Uses(s.text))refs.Add(location);
+                        int index=0;
+                        foreach(var rule in s.variants)
+                        {
+                            index++;
+                            string item=location+L(" / 变体 "," / Variant ")+index;
+                            if(rule.condition?.var==id)refs.Add(item+" · "+T("条件变量"));
+                            if(Uses(rule.text))refs.Add(item+" · "+L("台词","Text"));
+                        }
+                    }
                     if(kind=="asset"&&s.op=="SetCast"&&s.cast!=null)
                         foreach(var actor in s.cast)
                             if(actor.assetId==id)refs.Add(path+" / "+i+"  "+StepName(s.op)+" · "+actor.name);

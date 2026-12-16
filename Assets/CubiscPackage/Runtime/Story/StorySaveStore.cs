@@ -46,6 +46,7 @@ namespace Cubisc.Story
             public DateTime SavedUtc { get; internal set; }
             public string NodeId { get; internal set; }
             public string StepId { get; internal set; }
+            public string Caption { get; internal set; }
             public bool Quick { get; internal set; }
         }
 
@@ -76,26 +77,37 @@ namespace Cubisc.Story
             return data;
         }
 
-        Entry Describe(string id, string projectId)
+        Entry Describe(string id, string projectId, StoryProject project)
         {
             try
             {
                 var data = Read(id);
                 if ((string)data["projectId"] != projectId || (string)data["slotId"] != id ||
                     !(data["cursor"] is JObject cursor)) return null;
-                return new Entry { Id=id, SavedUtc=(DateTime)data["savedUtc"], Quick=id==QuickId(projectId),
+                var entry = new Entry { Id=id, SavedUtc=(DateTime)data["savedUtc"], Quick=id==QuickId(projectId),
                     NodeId=(string)cursor["nodeId"], StepId=(string)cursor["stepId"] };
+                var node = project?.nodes.Find(n => n.id == entry.NodeId);
+                if (node != null)
+                {
+                    entry.Caption = StoryRunner.SavedText(project, data, node.title);
+                    var step = node.steps?.Find(s => s.id == entry.StepId);
+                    if (step?.op == "Say")
+                        entry.Caption += "     " + StoryRunner.SavedSpeechText(project, data, false, step);
+                }
+                return entry;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is JsonException ||
-                e is FormatException || e is ArgumentException || e is InvalidCastException || e is InvalidDataException)
+                e is FormatException || e is ArgumentException || e is InvalidCastException || e is InvalidDataException ||
+                e is InvalidOperationException || e is OverflowException || e is KeyNotFoundException)
             { return null; }
         }
 
-        public IEnumerable<Entry> ForProject(string projectId)
+        public IEnumerable<Entry> ForProject(string projectId, StoryProject project = null)
         {
+            if (project != null && project.projectId != projectId) throw new ArgumentException(nameof(project));
             foreach (var id in Slots())
             {
-                var entry = Describe(id, projectId);
+                var entry = Describe(id, projectId, project);
                 if (entry != null) yield return entry;
             }
         }

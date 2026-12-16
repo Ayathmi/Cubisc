@@ -22,6 +22,81 @@ namespace Cubisc.Presentation.Tests
         static void Near(float actual, float expected, string name) =>
             Check(Math.Abs(actual - expected) < .002f, name + ": " + actual + " vs " + expected);
 
+        static void CheckFades(RectTransform root, Func<string, Texture2D> resolve, Font font)
+        {
+            var block = new Node { id = "room", next = "end", steps =
+            {
+                new Step { id = "in", op = "SetScene", assetId = "port" },
+                new Step { id = "a", text = "One" },
+                new Step { id = "same", op = "SetScene", assetId = "port" },
+                new Step { id = "b", text = "Two" },
+                new Step { id = "change", op = "SetScene", assetId = "face", fadeInMs = 500, fadeOutMs = 500 },
+                new Step { id = "c", text = "Three" },
+                new Step { id = "clear", op = "SetScene" },
+                new Step { id = "d", text = "Four" },
+                new Step { id = "cut", op = "SetScene", assetId = "port", fadeInMs = 0 },
+                new Step { id = "e", text = "Five" },
+                new Step { id = "off", op = "SetScene", fadeOutMs = 0 }
+            } };
+            var story = new StoryProject
+            {
+                projectId = "fade", entry = "start",
+                nodes = { new Node { id = "start", type = "Entry", next = "room" }, block, new Node { id = "end", type = "End" } },
+                assets = { new Media { id = "port", kind = "image", path = "port.png" },
+                           new Media { id = "face", kind = "image", path = "face.png" } }
+            };
+            story.ui.sceneFadeInMs = 1000;
+            story.ui.sceneFadeOutMs = 250;
+            Check(StoryGraph.Validate(story).Count == 0, "valid scene transitions");
+            var run = new StoryRunner(story);
+            DialogueStage Paint(out RectTransform surface)
+            {
+                surface = (RectTransform)new GameObject("Fade", typeof(RectTransform)).transform;
+                surface.SetParent(root, false);
+                surface.sizeDelta = new Vector2(640, 360);
+                var stage = new DialogueStage(surface, story.ui, resolve, font);
+                stage.DrawScene(run);
+                return stage;
+            }
+            var display = Paint(out var viewport);
+            var image = viewport.Find("Scene/Background").GetComponent<RawImage>();
+            Near(image.color.a, 0, "scene starts transparent");
+            display.TickScene(.5f);
+            Near(image.color.a, .5f, "project fade in");
+            run.Advance();
+            display = Paint(out viewport);
+            Near(viewport.Find("Scene/Background").GetComponent<RawImage>().color.a, .5f, "redraw and same image keep time");
+            display.TickScene(.5f);
+            Check(run.SceneOpacity == 1 && !run.Scene.Playing, "fade completes");
+            run.Advance();
+            display = Paint(out viewport);
+            display.TickScene(.25f);
+            Near(viewport.Find("Scene/Background").GetComponent<RawImage>().color.a, .5f, "override fade in");
+            Near(viewport.Find("Scene/Previous.0").GetComponent<RawImage>().color.a, 1, "no black dip during dissolve");
+            run.Advance();
+            run.TickScene(.125f);
+            var saved = run.Snapshot();
+            run.TickScene(1);
+            run.Restore(saved);
+            display = Paint(out viewport);
+            Check(run.SceneAssetId == "" && run.Scene.SourceCount == 2 && run.SceneElapsedMs == 125, "restore interrupted dissolve");
+            var front = viewport.Find("Scene/Previous.1").GetComponent<RawImage>();
+            var back = viewport.Find("Scene/Previous.0").GetComponent<RawImage>();
+            Near(front.color.a, .25f, "project fade out");
+            Near(back.color.a * (1 - front.color.a), .25f, "old image contribution");
+            display.TickScene(.125f);
+            Check(!front.enabled && !back.enabled && !run.Scene.Playing, "finished fade releases layers");
+            run.Advance();
+            Check(run.SceneOpacity == 1 && !run.Scene.Playing, "instant in");
+            run.Advance();
+            Check(!run.Scene.Playing && run.SceneOpacity == 0 && run.Ended, "instant out");
+            var direct = new StoryRunner(story, "room", "change");
+            Check(direct.Scene.SourceId(0) == "port" && direct.SceneOpacity == 0, "rehearsal settles prior scenes");
+            block.steps[0].fadeInMs = -2;
+            story.ui.sceneFadeOutMs = SceneFade.MaxMs + 1;
+            Check(StoryGraph.Validate(story).Count == 2, "validate override and project default");
+        }
+
         public static string Run()
         {
             if (Application.isPlaying) throw new InvalidOperationException("Use Edit Mode for this check.");
@@ -147,7 +222,8 @@ namespace Cubisc.Presentation.Tests
                     Check(center > previous && center < 320, "crowded row order");
                     previous = center;
                 }
-                return "Cubisc Presentation PASS | crop, layer order, focus, hidden cast, signed spacing, 100 actors, skins, scrolling, hover and clicks";
+                CheckFades(parent, key => images[key], font);
+                return "Cubisc Presentation PASS | backdrop fades, interruption, restore, crop, layer order, focus, hidden cast, signed spacing, 100 actors, skins, scrolling, hover and clicks";
             }
             finally
             {

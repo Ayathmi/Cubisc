@@ -32,8 +32,28 @@ namespace Cubisc.Studio
         {
             ImageSlot(list, x, y, w, L("场景背景", "Backdrop"), s.assetId, id => s.assetId = id,
                 "Scene.Image", L("不显示背景", "No background"), L("清除背景", "Clear backdrop"));
-            Btn(list, L("预览场景", "Preview scene"), x, y + 72, w, 34, () => StageSample(node, s), "play");
-            return y + 114;
+            y += 72;
+            void Duration(string label, string key, int value, Func<int> fallback, Action<int> set)
+            {
+                bool inherit = value < 0;
+                Label(list, label, x, y, w - 175, 34, 14, Muted);
+                var mode = Btn(list, inherit ? L("项目默认", "Project default") : L("自定义", "Custom"),
+                    x + w - 169, y, inherit ? 169 : 80, 34, () =>
+                    {
+                        set(inherit ? fallback() : -1);
+                        Commit();
+                    });
+                mode.name = key + ".Mode";
+                BindTip(mode, label, L("点击切换自定义与项目默认。默认值在「游戏界面」设置，输入 0 立即切换。",
+                    "Click to override the Game UI default or use it again. Enter 0 for an instant cut."), "cmdSetScene");
+                if (!inherit) BoundedInput(list, key, value, 0, SceneFade.MaxMs, x + w - 83, y, 83, set);
+                y += 40;
+            }
+            if (!string.IsNullOrEmpty(s.assetId))
+                Duration(L("淡入   ms", "Fade in   ms"), "Scene.FadeIn", s.fadeInMs, () => P.ui.sceneFadeInMs, v => s.fadeInMs = v);
+            Duration(L("淡出   ms", "Fade out   ms"), "Scene.FadeOut", s.fadeOutMs, () => P.ui.sceneFadeOutMs, v => s.fadeOutMs = v);
+            Btn(list, L("预览场景", "Preview scene"), x, y, w, 34, () => StageSample(node, s), "play").name = "Scene.Preview";
+            return y + 42;
         }
 
         static string PortraitState(string state) => state switch
