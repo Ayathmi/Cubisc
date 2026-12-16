@@ -8,7 +8,25 @@ namespace Cubisc.Story
 {
     public sealed partial class StoryRunner
     {
-        public string Snapshot()
+        public string Snapshot() => CaptureState(true).ToString(Formatting.Indented);
+
+        internal JArray CaptureChoices(long before = long.MaxValue)
+        {
+            var history = new JArray();
+            foreach (var selection in choices)
+            {
+                if (selection.visit >= before) break;
+                history.Add(new JObject
+                {
+                    ["nodeId"] = selection.nodeId,
+                    ["optionId"] = selection.optionId,
+                    ["visit"] = selection.visit
+                });
+            }
+            return history;
+        }
+
+        internal JObject CaptureState(bool withChoices)
         {
             if (Current == null || !string.IsNullOrEmpty(Error))
                 throw new InvalidOperationException("当前没有可保存的剧情位置");
@@ -16,21 +34,12 @@ namespace Cubisc.Story
             // paths, localized text, machine/user data, or native audio handles.
             var vars = new JObject();
             foreach (var key in declarations.Keys) vars[key] = Values[key];
-            var history = new JArray();
-            foreach (var selection in choices)
-                history.Add(new JObject
-                {
-                    ["nodeId"] = selection.nodeId,
-                    ["optionId"] = selection.optionId,
-                    ["visit"] = selection.visit
-                });
-            return new JObject
+            var state = new JObject
             {
-                ["saveVersion"] = 2,
+                ["saveVersion"] = 3,
                 ["projectId"] = project.projectId,
                 ["revisionId"] = project.revisionId,
-                // Retain the old key for v1 projects only. Free-form release labels
-                // are editorial metadata, not part of a runtime save.
+                // Unsaved test projects have no numeric revision.
                 ["contentVersion"] = project.revisionId == 0 ? project.contentVersion : "",
                 ["cursor"] = new JObject
                 {
@@ -40,8 +49,12 @@ namespace Cubisc.Story
                     ["visit"] = Visit
                 },
                 ["vars"] = vars,
-                ["choices"] = history,
                 ["visualAssetId"] = VisualAssetId,
+                ["sceneAssetId"] = SceneAssetId,
+                ["castId"] = Cast?.id ?? "",
+                // Re-resolve the name from the dialogue and cast. A SetCast
+                // after that dialogue intentionally has no active focus yet.
+                ["focusActive"] = Focus.Length != 0,
                 ["backgroundBoard"] = BackgroundBoard?.id ?? "",
                 ["backgroundBoardMs"] = BackgroundBoardMs,
                 ["backgroundVideo"] = BackgroundVideo?.id ?? "",
@@ -49,7 +62,9 @@ namespace Cubisc.Story
                 ["dialogVisible"] = DialogVisible,
                 ["speechId"] = LastSpeech?.id ?? "",
                 ["elapsedMs"] = ElapsedMs
-            }.ToString(Formatting.Indented);
+            };
+            if (withChoices) state["choices"] = CaptureChoices();
+            return state;
         }
 
         static string Text(JToken value)
@@ -79,7 +94,7 @@ namespace Cubisc.Story
             long revision = state["revisionId"] == null ? 0 : Number(state["revisionId"]);
             // A later revision can restore an earlier slot only if every stable reference
             // below is still valid. A display-only edit should never invalidate a slot.
-            if (Number(state["saveVersion"]) != 2 || Text(state["projectId"]) != project.projectId ||
+            if (Number(state["saveVersion"]) != 3 || Text(state["projectId"]) != project.projectId ||
                 revision < 0 || revision > project.revisionId ||
                 (revision == 0 && Text(state["contentVersion"]) != project.contentVersion))
                 throw new InvalidDataException("存档项目或内容版本不匹配，请先迁移存档");
@@ -137,9 +152,35 @@ namespace Cubisc.Story
                 if (visible.Count == 0) throw new InvalidDataException("存档位置没有可用选项");
             }
 
-            string visual = state["visualAssetId"] == null ? "" : Text(state["visualAssetId"]);
-            if (visual != "" && !project.assets.Exists(media => media.id == visual))
-                throw new InvalidDataException("存档图片已失效");
+            string visual = Text(state["visualAssetId"]);
+            string scene = Text(state["sceneAssetId"]);
+            string castId = Text(state["castId"]);
+            Step cast = null;
+            if (castId.Length != 0)
+            {
+                foreach (var n in nodes.Values)
+                {
+                    if (n.type != "Block") continue;
+                    cast = n.steps.Find(s => s.id == castId && s.op == "SetCast");
+                    if (cast != null) break;
+                }
+                if (cast?.cast == null) throw new InvalidDataException("存档立绘指令已失效");
+            }
+            var images = new HashSet<string>(StringComparer.Ordinal);
+            if (visual.Length != 0) images.Add(visual);
+            if (scene.Length != 0) images.Add(scene);
+            if (cast != null)
+                foreach (var actor in cast.cast)
+                {
+                    if (string.IsNullOrEmpty(actor?.assetId)) throw new InvalidDataException("存档立绘已失效");
+                    images.Add(actor.assetId);
+                }
+            if (images.Count != 0)
+            {
+                foreach (var media in project.assets)
+                    if (string.Equals(media.kind, "image", StringComparison.OrdinalIgnoreCase)) images.Remove(media.id);
+                if (images.Count != 0) throw new InvalidDataException("存档图片已失效");
+            }
             if (state["dialogVisible"] != null && state["dialogVisible"].Type != JTokenType.Boolean)
                 throw new InvalidDataException("存档对话框状态无效");
             bool showDialog = state.Value<bool?>("dialogVisible") ?? true;
@@ -156,6 +197,11 @@ namespace Cubisc.Story
                 if (speech?.id != speechId || (loadedStep?.op == "Say" && speech != loadedStep))
                     throw new InvalidDataException("存档对白已失效");
             }
+            if (state["focusActive"]?.Type != JTokenType.Boolean)
+                throw new InvalidDataException("存档立绘聚焦状态无效");
+            bool focused = (bool)state["focusActive"];
+            string focus = focused ? ResolveFocus(cast, speech) : "";
+            if (focused && focus.Length == 0) throw new InvalidDataException("存档立绘聚焦角色已失效");
             var board = state["board"] as JObject;
             var time = state["elapsedMs"] ?? board?["timeMs"];
             long elapsed = time == null ? 0 : Number(time);
@@ -201,6 +247,9 @@ namespace Cubisc.Story
             choices.Clear();
             choices.AddRange(loadedChoices);
             VisualAssetId = visual;
+            SceneAssetId = scene;
+            Cast = cast;
+            Focus = focus;
             BackgroundBoard = sequence;
             BackgroundBoardMs = sequenceMs;
             BackgroundVideo = video;

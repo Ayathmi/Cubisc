@@ -25,7 +25,10 @@ namespace Cubisc.Studio
                     var say=node.steps.FirstOrDefault(s=>s.op=="Say");
                     if(say!=null)return (string.IsNullOrEmpty(say.speaker)?"":say.speaker+" · ")+say.text;
                     if(node.steps.Count==0)return T("暂无指令");
-                    var s=node.steps[0];return StepName(s.op)+"  "+(s.op=="Add"||s.op=="Set"?VarName(s.var)+" "+s.value:s.op=="PlayStoryboard"?P.boards.Find(b=>b.id==s.boardId)?.DisplayName:s.op=="Group"?s.commandName:"");
+                    var s=node.steps[0];
+                    if(s.op=="SetScene")return ImageCaption(s.assetId,L("清除背景","Clear background"));
+                    if(s.op=="SetCast")return s.cast?.Count>0?string.Join(" · ",s.cast.Select(a=>a.name)):L("清除立绘","Clear portraits");
+                    return StepName(s.op)+"  "+(s.op=="Add"||s.op=="Set"?VarName(s.var)+" "+s.value:s.op=="PlayStoryboard"?P.boards.Find(b=>b.id==s.boardId)?.DisplayName:s.op=="Group"?s.commandName:"");
                 case "Choice":return string.Join(" / ",node.options.Select(o=>o.text+(string.IsNullOrEmpty(o.condition?.var)?"":" · "+Condition(o.condition))));
                 case "If":return Condition(node.test);
                 case "Subgraph":return inputs.TryGetValue(node.id,out var ins)?
@@ -135,11 +138,21 @@ namespace Cubisc.Studio
                     i++;
                     if(kind=="var"&&s.var==id&&(s.op=="Add"||s.op=="Set")||kind=="board"&&s.boardId==id||kind=="asset"&&s.assetId==id)
                         refs.Add(path+"   /   "+(string.IsNullOrWhiteSpace(s.commandId)?"":n.steps.Find(h=>h.id==s.commandId)?.commandName+" · ")+i+"  "+StepName(s.op));
+                    if(kind=="asset"&&s.op=="SetCast"&&s.cast!=null)
+                        foreach(var actor in s.cast)
+                            if(actor.assetId==id)refs.Add(path+" / "+i+"  "+StepName(s.op)+" · "+actor.name);
                 }
             }
             }
             Scan(P.nodes,"");
             foreach(var asset in P.subgraphs)Scan(asset.nodes,L("子图资产 / ","Subgraph asset / ")+asset.name+" / ");
+            if(kind=="asset"&&P.ui!=null)
+            {
+                var prefix=L("游戏界面 / ","Game UI / ");
+                if(P.ui.dialogAssetId==id)refs.Add(prefix+L("对话框","Dialogue box"));
+                if(P.ui.optionAssetId==id)refs.Add(prefix+L("选项","Choice"));
+                if(P.ui.optionHoverAssetId==id)refs.Add(prefix+L("选项悬停","Choice hover"));
+            }
             if(kind=="asset")foreach(var b in P.boards)
             {
                 int i=0;

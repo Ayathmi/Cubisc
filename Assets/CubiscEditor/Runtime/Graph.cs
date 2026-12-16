@@ -114,8 +114,8 @@ namespace Cubisc.Studio
             Btn(bar,T("预览"),W-139,13,116,39,()=>Preview(),"play",Accent);
             Box(page,0,65,W,1,Line);
             var rail=Box(page,0,66,62,viewH,Panel);
-            string[] sections={"graph","assets","vars","boards","audio"}, glyph={"graph","photo","variable","movie","sound"};
-            string[] captions={T("剧情"),T("资产"),T("变量"),T("分镜"),T("声音")};
+            string[] sections={"graph","assets","vars","boards","audio","skin"}, glyph={"graph","photo","variable","movie","sound","skin"};
+            string[] captions={T("剧情"),T("资产"),T("变量"),T("分镜"),T("声音"),L("界面","UI")};
             for(int i=0;i<sections.Length;i++)
             {
                 var s=sections[i];bool active=s==section;
@@ -205,10 +205,7 @@ namespace Cubisc.Studio
                     if(first!=null)ins.Add(first.id);
                 }
                 var outs=ports[n.id]=(sub?StoryGraph.Boundary(P,n.id,false):StoryGraph.Edges(n)).ToList();
-                var visual=n.steps.FirstOrDefault(s=>s.op=="ShowCG"||s.op=="PlayStoryboard");
-                string mediaId=visual?.op=="PlayStoryboard"?
-                    P.boards.Find(b=>b.id==visual.boardId)?.clips.FirstOrDefault(c=>c.op=="ShowCG")?.assetId:visual?.assetId;
-                var artwork=mediaId==null?null:P.assets.Find(a=>a.kind=="image"&&a.id==mediaId);
+                var artwork=NodeArtwork(n);
                 float h=99+Mathf.Max(1,outs.Count,ins.Count)*31+(artwork!=null?134:0);
                 int ix=TypeIdx(n);string tint=colors[ix];
                 var card=Box(board,n.x,n.y,CW,h,selected.Contains(n.id)?Cyan:"474747","rounded",true);

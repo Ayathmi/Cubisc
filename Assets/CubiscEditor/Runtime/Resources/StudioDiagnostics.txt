@@ -50,6 +50,37 @@ ID 为空或重复|Missing or duplicate ID
 项目文件头损坏，无法保存|Damaged project header. Cannot save.
 项目内部版本无效|Invalid revision
 请输入整数|Enter an integer
+立绘间距应在 -1920 到 1920 之间|Portrait spacing must be between -1920 and 1920
+缺少立绘列表|Missing cast list
+立绘不能为空|Missing portrait
+角色名为空或重复|Each portrait needs a unique name in this cast
+高度应为 10% 到 150%|Height must be between 10% and 150%
+存档对话框状态无效|Invalid dialogue visibility in save
+存档立绘聚焦状态无效|Invalid portrait focus in save
+状态无效|Invalid state
+缺少对话界面配置|Missing dialogue skin
+对话界面颜色应为六位十六进制 RRGGBB|Use six hex digits for dialogue colors (RRGGBB)
+对白字号应在 12 到 72 之间|Dialogue font size must be between 12 and 72
+选项字号应在 12 到 60 之间|Choice font size must be between 12 and 60
+对话框高度应在 160 到 540 之间|Dialogue box height must be between 160 and 540
+选项宽度应在 280 到 1680 之间|Choice width must be between 280 and 1680
+当前没有可保存的剧情位置|There is no active story position to save
+存档项目或内容版本不匹配，请先迁移存档|This save belongs to another project or content version
+存档立绘指令已失效|The saved cast command no longer exists
+存档立绘已失效|The saved portrait is no longer available
+存档图片已失效|A saved image is no longer available
+存档对白已失效|The saved line no longer exists
+存档立绘聚焦角色已失效|The saved focus character is no longer available
+存档位置没有可用选项|There are no available choices at this saved position
+存档步骤已失效|The saved command no longer exists
+存档选择历史无效|Invalid saved choice history
+存档选项内容无效|Invalid saved choice
+分镜位置无效|Invalid sequence position
+后台播放位置无效|Invalid background playback position
+后台播放指令已失效|The saved background command no longer exists
+选项悬停|Choice hover
+对话框|Dialogue box
+立绘|Portrait
 角色|Character
 分镜|Sequence
 节点|Node

@@ -129,7 +129,7 @@ namespace Cubisc.Studio
         void LeftPanel()
         {
             Clear(sidebar);
-            string heading=section switch{"assets"=>T("资产库"),"vars"=>T("剧情变量"),"boards"=>T("分镜库"),"audio"=>T("声音设置"),_=>T("剧情大纲")};
+            string heading=section switch{"assets"=>T("资产库"),"vars"=>T("剧情变量"),"boards"=>T("分镜库"),"audio"=>T("声音设置"),"skin"=>L("游戏界面","Game UI"),_=>T("剧情大纲")};
             Label(sidebar,T(heading),16,12,198,42,19,White,true);
             if(section=="graph")
             {
@@ -140,6 +140,7 @@ namespace Cubisc.Studio
             if(section=="assets")AssetLibrary(p);
             else if(section=="vars")Variables(p);
             else if(section=="boards")Boards(p);
+            else if(section=="skin")SkinPanel(p);
             else VolumePanel(p);
         }
         void Variables(RectTransform p)

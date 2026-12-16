@@ -15,6 +15,24 @@ namespace Cubisc.Story
         public List<Variable> variables = new List<Variable>();
         public List<Media> assets = new List<Media>();
         public List<Board> boards = new List<Board>();
+        public DialogueSkin ui = new DialogueSkin();
+    }
+
+    // Images are workspace media IDs. Empty slots keep the built-in appearance.
+    // Dimensions use a 1920 x 1080 design canvas and colors are plain RRGGBB.
+    [Serializable]
+    public sealed class DialogueSkin
+    {
+        public string dialogAssetId = "", optionAssetId = "", optionHoverAssetId = "";
+        public string textColor = "FFFFFF", speakerColor = "6BE1DF", optionColor = "FFFFFF";
+        public int fontSize = 30, optionFontSize = 26, dialogHeight = 240, optionWidth = 800;
+    }
+
+    [Serializable]
+    public sealed class Portrait
+    {
+        public string name = "", assetId = "", state = "Active";
+        public int height = 88; // Percentage of the stage height.
     }
 
     [Serializable]
@@ -78,6 +96,12 @@ namespace Cubisc.Story
         public bool background;
         public string id = "", op = "Say", speaker = "", text = "", textId = "";
         public string assetId = "", boardId = "", lane = "SFX", policy = "Queue", wait = "Accepted";
+        // SetScene takes an image in assetId. SetCast replaces the row from left
+        // to right. An empty image ID or empty row clears just that layer.
+        public List<Portrait> cast = new List<Portrait>();
+        public int spacing;
+        public bool followSpeaker = true;
+        public string focus = ""; // Optional Say override, matched by portrait name.
         public string var = "";
         public int value, durationMs;
     }

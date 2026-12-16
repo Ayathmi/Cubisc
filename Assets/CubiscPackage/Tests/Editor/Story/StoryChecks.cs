@@ -92,6 +92,7 @@ namespace Cubisc.Story.Tests
             Check(board.ElapsedMs == 1200 && board.Values["aff.lin"] == 1, "board seek with no replay");
             CheckCommand();
             CheckLayers();
+            CheckDialogueStage();
             p.nodes.Add(new Node { id = "obsolete", type = "Call", next = "raincut" });
             Check(StoryGraph.Validate(p).Count>0,"obsolete reuse nodes are not valid");
             p.nodes.RemoveAt(p.nodes.Count-1);
@@ -117,7 +118,106 @@ namespace Cubisc.Story.Tests
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 
-            return "Cubisc Story checks passed · nested folders, reorder, interruption, background restore, gated choices, stable variables, groups, rollback, restore and backup";
+            return "Cubisc Story checks passed · scenes, portraits, focus, skins, nested folders, interruption, choices, groups, rollback, restore and backup";
+        }
+
+        static void CheckDialogueStage()
+        {
+            var p = StoryGraph.Sample();
+            foreach (string id in new[] { "port", "face", "card", "panel" })
+                p.assets.Add(new Media { id = id, kind = "image", path = "assets/" + id + ".png" });
+            p.assets.Add(new Media { id = "song", kind = "audio", path = "assets/theme.wav" });
+            p.ui.dialogAssetId = "panel";
+            p.ui.optionAssetId = "panel";
+            p.ui.optionHoverAssetId = "card";
+            p.ui.textColor = "fFeEaA";
+            var cast = new Step
+            {
+                id = "lineup", op = "SetCast", spacing = -96,
+                cast =
+                {
+                    new Portrait { name = "渔夫", assetId = "face" },
+                    new Portrait { name = "领航员", assetId = "face", state = "Inactive", height = 72 },
+                    new Portrait { name = "旅客", assetId = "face", state = "Hidden" }
+                }
+            };
+            for (int i = 0; i < 128; ++i)
+                cast.cast.Add(new Portrait { name = "extra" + i, assetId = "face" });
+            var manual = new Step { id = "manual", op = "SetCast", followSpeaker = false,
+                cast = { new Portrait { name = "渔夫", assetId = "face" } } };
+            var n = p.nodes.Find(item => item.id == "platform");
+            n.steps.Clear();
+            n.steps.AddRange(new[]
+            {
+                new Step { id = "setPort", op = "SetScene", assetId = "port" },
+                cast,
+                new Step { id = "arrival", speaker = "领航员", text = "入港了。" },
+                new Step { id = "cg", op = "ShowCG", assetId = "card" },
+                new Step { id = "reply", speaker = "渔夫", focus = "领航员", text = "小心暗礁。" },
+                new Step { id = "hide", op = "HideCG" },
+                new Step { id = "aside", speaker = "旅客", text = "咦？" },
+                new Step { id = "look", speaker = "渔夫", text = "快看。" },
+                manual,
+                new Step { id = "pause", op = "Wait", durationMs = 200 },
+                new Step { id = "no.auto", speaker = "渔夫", text = "靠岸。" },
+                new Step { id = "manual.focus", focus = "渔夫", text = "船停了。" },
+                new Step { id = "reset", op = "SetCast" },
+                new Step { id = "outside", text = "上岸了。" },
+                new Step { id = "clearScene", op = "SetScene" }
+            });
+            Check(StoryGraph.Validate(p).Count == 0, "unbounded row and skin");
+            var run = new StoryRunner(p);
+            Check(run.SceneAssetId == "port" && run.Cast == cast && run.Focus == "领航员" &&
+                  cast.cast.Count == 131 && cast.cast[1].state == "Inactive", "speaker does not mutate authored state");
+            string first = run.Snapshot();
+            Check(!first.Contains("领航员") && !first.Contains("入港") && !first.Contains("panel.png"), "stage saves by ID");
+            run.Advance(); run.Advance();
+            Check(run.Focus == "领航员" && run.SceneAssetId == "port" && run.VisualAssetId == "card",
+                "manual override and independent CG");
+            var direct = new StoryRunner(p, n.id, "reply");
+            Check(direct.Cast == cast && direct.SceneAssetId == "port" && direct.VisualAssetId == "card" &&
+                  direct.Focus == "领航员", "direct entry replays local layers");
+            run.Advance(); run.Advance();
+            Check(run.Step.id == "aside" && run.Focus == "" && run.VisualAssetId == "" &&
+                  run.SceneAssetId == "port" && run.Cast == cast, "hidden speakers stay hidden when CG closes");
+            run.Advance();
+            Check(run.Focus == "渔夫", "speaker change");
+            run.Advance();
+            Check(run.Cast == manual && run.Focus == "" && run.LastSpeech.id == "look", "new lineup resets focus");
+            string pause = run.Snapshot();
+            run.Advance();
+            Check(run.Focus == "", "automatic focus disabled");
+            run.Advance();
+            Check(run.Focus == "渔夫", "explicit override without auto");
+            run.Advance();
+            Check(run.Cast.cast.Count == 0 && run.SceneAssetId == "port" && run.Focus == "", "clear row");
+            run.Advance();
+            Check(run.Options.Count == 2 && run.SceneAssetId == "", "clear background");
+            run.Restore(first);
+            Check(run.Cast == cast && run.Focus == "领航员" && run.SceneAssetId == "port", "restore stage state");
+            run.Restore(pause);
+            Check(run.Cast == manual && run.Focus == "" && run.Step.id == "pause", "restore after cast replacement");
+            foreach (var bad in new[] { first.Replace("lineup", "missing"), first.Replace("\"port\"", "\"song\""),
+                         first.Replace("\"saveVersion\": 3", "\"saveVersion\": 2") })
+            {
+                bool rejected = false;
+                try { run.Restore(bad); } catch (InvalidDataException) { rejected = true; }
+                Check(rejected && run.Snapshot() == pause, "atomic rejection of stale stage data");
+            }
+            p.ui.optionHoverAssetId = "song";
+            Check(StoryGraph.Validate(p).Count > 0, "skin requires images");
+            p.ui.optionHoverAssetId = "";
+            p.ui.speakerColor = "#abc";
+            Check(StoryGraph.Validate(p).Count > 0, "skin color");
+            p.ui.speakerColor = "eeeeee";
+            cast.cast[1].name = cast.cast[0].name;
+            Check(StoryGraph.Validate(p).Count > 0, "duplicate actor");
+            cast.cast[1].name = "领航员";
+            cast.cast[0].state = "invalid";
+            Check(StoryGraph.Validate(p).Count > 0, "invalid portrait state");
+            cast.cast[0].state = "Active";
+            cast.cast[2].assetId = "missing";
+            Check(StoryGraph.Validate(p).Count > 0, "portrait reference required even when hidden");
         }
 
         static void CheckLayers()

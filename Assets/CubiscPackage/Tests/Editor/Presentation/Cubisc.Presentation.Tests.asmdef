@@ -1,0 +1,6 @@
+{
+    "name": "Cubisc.Presentation.Tests",
+    "rootNamespace": "Cubisc.Presentation.Tests",
+    "references": [ "Cubisc.Presentation", "Cubisc.Story", "UnityEngine.UI" ],
+    "includePlatforms": [ "Editor" ]
+}

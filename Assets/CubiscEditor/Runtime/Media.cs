@@ -178,7 +178,7 @@ namespace Cubisc.Studio
             }
         }
 
-        async UniTask ImportMedia(string source, Media replace = null)
+        async UniTask ImportMedia(string source, Media replace = null, Action<Media> onSelected = null)
         {
             if (busy || P == null) return;
             var workspace = store;
@@ -201,6 +201,7 @@ namespace Cubisc.Studio
                     if (replace != null) throw new InvalidOperationException(L("此文件已在资产库中，请直接引用已有资产", "This file is already in the library. Use its existing reference."));
                     if (File.Exists(store.Resolve(folder, duplicate.path)))
                     {
+                        if (onSelected != null) { onSelected(duplicate); Commit(); return; }
                         if (duplicate.kind == "video" && duplicate.frameCount == 0) ProbeImportedVideo(duplicate);
                         Notify(L("已在资产库，无需重复导入", "File already exists in the library"));
                         return;
@@ -218,6 +219,7 @@ namespace Cubisc.Studio
                 }
                 filter = "";
                 mediaPage = 0;
+                onSelected?.Invoke(replace ?? item);
                 Commit();
                 ProbeImportedVideo(replace ?? item);
                 Notify(replace == null ? L("已复制到工作区", "Copied to workspace") : L("已替换文件，保留全部剧情引用", "Replaced file and kept existing references"));

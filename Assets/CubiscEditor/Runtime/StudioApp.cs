@@ -20,7 +20,7 @@ namespace Cubisc.Studio
     [DisallowMultipleComponent]
     public sealed partial class StudioApp : MonoBehaviour
     {
-        public const string StudioVersion = "0.3.0";
+        public const string StudioVersion = "0.4.0";
         sealed class Desk {public string page;}
         readonly struct Navigate { public readonly string name; public Navigate(string n){ name=n; } }
         readonly struct Notice { public readonly string text; public readonly bool error; public Notice(string s,bool e){text=s;error=e;} }
@@ -130,7 +130,8 @@ namespace Cubisc.Studio
             }
             if(k.escapeKey.wasPressedThisFrame)
             {
-                if(modal)Dismiss();
+                if(transport?.IsOpen==true)transport.Close();
+                else if(modal)Dismiss();
                 else if(P==null||pageName!="editor")return;
                 else if(wiring!=null||reverseInput!=null){CancelCable();DrawGraph();}
                 else if(group!="")EnterGroup(N(group)?.parent??"");

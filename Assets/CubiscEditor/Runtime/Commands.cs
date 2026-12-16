@@ -11,10 +11,11 @@ namespace Cubisc.Studio
 {
     public sealed partial class StudioApp
     {
-        static readonly string[] Ops={"Say","DialogVisibility","ShowCG","HideCG","PlayStoryboard","StopStoryboard",
+        static readonly string[] Ops={"Say","DialogVisibility","SetScene","SetCast","ShowCG","HideCG","PlayStoryboard","StopStoryboard",
             "PlayVideo","StopVideo","PlayAudio","StopAudio","Set","Add","Wait"};
         static string StepName(string op)=>op switch {
             "Group"=>L("指令组","Group"),"HideCG"=>L("隐藏 CG","Hide CG"),
+            "SetScene"=>L("设置背景","Set background"),"SetCast"=>L("排列立绘","Arrange portraits"),
             "StopStoryboard"=>L("中断分镜","Stop sequence"),"StopVideo"=>L("中断视频","Stop video"),
             "StopAudio"=>L("中断声音","Stop audio"),
             _=>T(op switch{"Say"=>"对白 / 旁白","Add"=>"变量增减","Set"=>"设置变量","ShowCG"=>"显示 CG",
@@ -22,7 +23,9 @@ namespace Cubisc.Studio
                 "Wait"=>"等待","DialogVisibility"=>"对话框显隐",_=>op})};
         static string StepIcon(string op)=>Array.IndexOf(Ops,op)>=0?"cmd"+op:"folderOpen";
         static string StepHelp(string op)=>op switch {
-            "Say"=>L("输入说话人和台词，留空说话人即旁白。单击画面或按空格继续。","Enter dialogue and a speaker, or leave the speaker empty for narration. Click or press Space to continue."),
+            "Say"=>L("说话人留空表示旁白。可为这句对白单独指定突显角色，优先于立绘的跟随设置。","Leave the speaker empty for narration. A focus override applies to this line only and takes priority over speaker tracking."),
+            "SetScene"=>L("选择场景底图，显示在立绘和 CG 后方。直到下一条设置背景指令才会更换。选择清除可移除底图。","Set the backdrop behind portraits and CG. It persists until another background command changes or clears it."),
+            "SetCast"=>L("按列表顺序从左到右排列角色。间距可为负数。开启跟随后，发言者突显，其余角色变暗并下沉。空列表会清除立绘。","Place portraits from left to right. Negative spacing brings them closer. Follow the speaker to dim and lower others. An empty list clears the cast."),
             "Add"=>L("对当前变量加上指定整数。输入负数可扣减，结果会限制在变量上下限内。","Add a signed integer to the current value. A negative value subtracts. The variable limits still apply."),
             "Set"=>L("直接将变量改为指定整数。后续分支将使用新值进行判断。","Assign an integer within the variable limits. Subsequent branches use this value."),
             "ShowCG"=>L("从资产库选择静态画面。它会保留在对白背后，直到被替换或隐藏。","Choose an image to stay behind dialogue until replaced or hidden."),
@@ -41,7 +44,7 @@ namespace Cubisc.Studio
 
         void AddStep(Node node,Step parent=null)
         {
-            var d=Dialog(L("添加指令","Add command"),548,440);
+            var d=Dialog(L("添加指令","Add command"),548,82+((Ops.Length+1)/2)*51);
             int i=0;
             foreach(string op in Ops)
             {
@@ -164,7 +167,16 @@ namespace Cubisc.Studio
             {
                 case "Say":
                     TextField(step.speaker,T("角色名，留空为旁白"),v=>step.speaker=v);
-                    TextField(step.text,T("输入台词"),v=>{step.text=v;step.textId="";},true);break;
+                    TextField(step.text,T("输入台词"),v=>{step.text=v;step.textId="";},true);
+                    Value(L("突显角色","Focus"),string.IsNullOrEmpty(step.focus)?L("沿用立绘设置","Use cast settings"):step.focus,
+                        ()=>PickPortraitFocus(n,step));
+                    break;
+                case "SetScene":
+                    y=SceneSettings(n,step,list,x,y,w);
+                    break;
+                case "SetCast":
+                    y=CastSettings(n,step,list,x,y,w);
+                    break;
                 case "Set":case "Add":
                     Value(T("变量"),VarName(step.var),()=>Pick(T("变量"),P.variables.Select(v=>v.id),k=>step.var=k,VarName));
                     Number(list,step.value,x,y,w,v=>step.value=v);y+=42;break;

@@ -53,9 +53,23 @@ namespace Cubisc.Transfer.Tests
                 CheckReceiver(root, samplePath, source, story);
                 story.variables[0].name = "同行意愿";
                 story.revisionId = 23;
+                story.ui = new DialogueSkin
+                {
+                    dialogAssetId = "image", optionAssetId = "image", optionHoverAssetId = "image",
+                    textColor = "EEDDFF", speakerColor = "CCAABB", optionColor = "FFDD99",
+                    fontSize = 36, optionFontSize = 32, dialogHeight = 210, optionWidth = 920
+                };
                 var block = story.nodes.Find(n => n.id == "platform");
+                var speech = block.steps.Single();
+                speech.focus = "林";
+                block.steps.InsertRange(0, new[]
+                {
+                    new Step { id = "street", op = "SetScene", assetId = "image" },
+                    new Step { id = "actors", op = "SetCast", spacing = -54, followSpeaker = false,
+                        cast = { new Portrait { name = "林", assetId = "image", height = 79, state = "Inactive" } } }
+                });
                 block.steps.Add(new Step { id = "show.dialog", op = "DialogVisibility", value = 1 });
-                string command = StoryGraph.PackCommand(block, 0, 2, "站台对白");
+                string command = StoryGraph.PackCommand(block, 0, block.steps.Count, "站台对白");
                 var board = story.boards[0];
                 board.fps = 30;
                 board.clips[0].layer = 1;
@@ -67,16 +81,24 @@ namespace Cubisc.Transfer.Tests
                 board.name="雨幕 / 改名";
                 var group = StoryGraph.Group(story, new List<string> { "platform", "umbrella" });
                 story.title = "雨夜站台 · 工作区";
-                story.nodes.Single(n => n.id == "platform").steps[1].text = "一起走吗？";
+                speech.text = "一起走吗？";
                 var prefab=StoryGraph.SaveSubgraph(story,group.id,"出发");
                 StoryTransfer.Export(story, source, output);
                 using (var archive = ZipFile.OpenRead(output))
                 using (var manifest = new StreamReader(archive.GetEntry("manifest.json").Open()))
-                    Require(manifest.ReadToEnd().Contains("\"minRuntime\":\"2.0.0\""), "updated feature level");
+                {
+                    string text = manifest.ReadToEnd();
+                    Require(text.Contains("\"minRuntime\":\"3.0.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
+                }
                 Fail(() => StoryTransfer.Export(story, source, output));
                 Fail(() => StoryTransfer.Import(output, source));
                 var imported = StoryTransfer.Import(output, copy);
                 Require(imported.title == story.title, "project title");
+                var ui = imported.ui;
+                Require(ui.dialogAssetId == "image" && ui.optionAssetId == "image" && ui.optionHoverAssetId == "image" &&
+                    ui.textColor == "EEDDFF" && ui.speakerColor == "CCAABB" && ui.optionColor == "FFDD99" &&
+                    ui.fontSize == 36 && ui.optionFontSize == 32 && ui.dialogHeight == 210 && ui.optionWidth == 920,
+                    "dialogue skin");
                 Require(imported.variables[0].DisplayName == "同行意愿" && imported.revisionId == 23, "variable and revision");
                 var restored = imported.boards[0].clips[0];
                 Require(imported.boards[0].fps == 30 && restored.transitionIn == "Wipe" && restored.layer == 1 &&
@@ -86,12 +108,22 @@ namespace Cubisc.Transfer.Tests
                     == "Assets/CubiscGenerated/rain/r00000023/project.json", "revision destination");
                 var anchor = imported.nodes.Single(n => n.id == "platform");
                 Require(anchor.steps[0].op=="Group" && anchor.steps[0].id==command && anchor.steps.Skip(1).All(s => s.commandId == command), "grouped command");
-                Require(anchor.parent == group.id && anchor.steps[1].text == "一起走吗？", "subgraph or locale");
+                Require(anchor.parent == group.id && anchor.steps.Single(s => s.id == speech.id).text == "一起走吗？", "subgraph or locale");
+                var run = new StoryRunner(imported);
+                Require(run.SceneAssetId == "image" && run.Cast.spacing == -54 && !run.Cast.followSpeaker && run.Focus == "林" &&
+                    run.Cast.cast.Single().height == 79 && run.Cast.cast[0].state == "Inactive" && run.Cast.cast[0].assetId == "image",
+                    "scene, cast and focus");
                 Require(imported.subgraphs.Single().id==prefab.id && imported.nodes.Single(n=>n.id==group.id).prefabId==prefab.id,"linked subgraph");
                 Require(StoryGraph.Inputs(imported,group.id).SequenceEqual(new[]{"platform"}),"subgraph inlet");
                 Require(StoryGraph.Boundary(imported, group.id, true).Count() == 1, "boundary");
                 CheckRoute(imported, "share", 2, "together");
                 CheckRoute(imported, "leave", -1, "alone");
+                var instance = StoryGraph.InstantiateSubgraph(imported, prefab.id, "", 20, 50);
+                var replay = new StoryRunner(imported, instance.id);
+                Require(replay.SceneAssetId == "image" && replay.Cast.id != run.Cast.id &&
+                    replay.Cast.cast[0].name == "林" && replay.Focus == "林", "independent stage in imported subgraph");
+                replay.Cast.cast[0].height = 115;
+                Require(run.Cast.cast[0].height == 79, "editing an instance cannot mutate another cast");
                 foreach (var media in imported.assets)
                 {
                     string first = StoryFiles.ResolveInside(source, media.path), second = StoryFiles.ResolveInside(copy, media.path);
@@ -117,7 +149,7 @@ namespace Cubisc.Transfer.Tests
                 Fail(() => StoryTransfer.Import(output, rejected));
                 Require(!File.Exists(Path.Combine(root, "escape")) && !Directory.Exists(rejected), "escaped archive");
                 Require(!Directory.EnumerateDirectories(root, ".cubisc-import-*").Any(), "staging cleanup");
-                return "Cubisc transfer PASS | v2, revisions, variables, folders, templates, curves, deterministic ZIP, media integrity, traversal, cancellation and overwrite protection.";
+                return "Cubisc transfer PASS | v3, dialogue skins, scene, cast, revisions, templates, curves, deterministic ZIP, media integrity, traversal, cancellation and overwrite protection.";
             }
             finally { Directory.Delete(root, true); }
         }

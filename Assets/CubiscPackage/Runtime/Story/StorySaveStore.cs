@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -35,16 +37,85 @@ namespace Cubisc.Story
 
         public string Save(StoryRunner runner, string slotId = null)
         {
+            return Write(runner.CaptureState(true), slotId, false);
+        }
+
+        public sealed class Entry
+        {
+            public string Id { get; internal set; }
+            public DateTime SavedUtc { get; internal set; }
+            public string NodeId { get; internal set; }
+            public string StepId { get; internal set; }
+            public bool Quick { get; internal set; }
+        }
+
+        public static string QuickId(string projectId)
+        {
+            using var sha = SHA256.Create();
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes("Cubisc:quick:" + projectId));
+            return BitConverter.ToString(hash,0,16).Replace("-","").ToLowerInvariant();
+        }
+
+        public string SaveDialogue(DialoguePlayback session, string slotId = null)
+        {
+            return Write(session.SaveState(), slotId, false);
+        }
+
+        public void QuickSave(DialoguePlayback session)
+            => Write(session.SaveState(), QuickId(session.ProjectId), true);
+
+        public void LoadDialogue(DialoguePlayback session, string slotId) => session.LoadState(Read(slotId));
+        public void QuickLoad(DialoguePlayback session) => LoadDialogue(session, QuickId(session.ProjectId));
+
+        JObject Read(string id)
+        {
+            using var input = new StringReader(StoryFiles.ReadUtf8(PathOf(id),MaxBytes));
+            using var reader = new JsonTextReader(input) { DateParseHandling = DateParseHandling.None, MaxDepth = 16 };
+            var data = JObject.Load(reader,new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+            if (reader.Read()) throw new InvalidDataException("Extra content");
+            return data;
+        }
+
+        Entry Describe(string id, string projectId)
+        {
+            try
+            {
+                var data = Read(id);
+                if ((string)data["projectId"] != projectId || (string)data["slotId"] != id ||
+                    !(data["cursor"] is JObject cursor)) return null;
+                return new Entry { Id=id, SavedUtc=(DateTime)data["savedUtc"], Quick=id==QuickId(projectId),
+                    NodeId=(string)cursor["nodeId"], StepId=(string)cursor["stepId"] };
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is JsonException ||
+                e is FormatException || e is ArgumentException || e is InvalidCastException || e is InvalidDataException)
+            { return null; }
+        }
+
+        public IEnumerable<Entry> ForProject(string projectId)
+        {
+            foreach (var id in Slots())
+            {
+                var entry = Describe(id, projectId);
+                if (entry != null) yield return entry;
+            }
+        }
+
+        string Write(JObject state, string slotId, bool quick)
+        {
             slotId = slotId ?? Guid.NewGuid().ToString("N");
             string file = PathOf(slotId);
-            var state = JObject.Parse(runner.Snapshot());
             state["slotId"] = slotId;
             state["savedUtc"] = DateTime.UtcNow.ToString("o");
-            state["kind"] = "manual";
+            state["kind"] = quick ? "quick" : "manual";
             lock (Commit)
             {
+                string projectId = (string)state["projectId"];
+                if (!quick && slotId == QuickId(projectId))
+                    throw new InvalidOperationException("Reserved quick slot");
+                if (File.Exists(file) && (string)Read(slotId)["projectId"] != projectId)
+                    throw new InvalidOperationException("Slot belongs to a different project");
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
-                StoryFiles.WriteUtf8(file, state.ToString(Formatting.Indented), MaxBytes);
+                StoryFiles.WriteUtf8(file, state.ToString(Formatting.None), MaxBytes);
             }
             return slotId;
         }

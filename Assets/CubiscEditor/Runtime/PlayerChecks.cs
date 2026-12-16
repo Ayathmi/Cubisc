@@ -112,6 +112,8 @@ namespace Cubisc.Studio
                     popup.GetComponentsInChildren<RectTransform>().Count(t=>t.name=="Keycap")>12,"read only shortcuts");
                 await Capture("GraphKeys");Dismiss();
                 await CheckCommandLayers(Capture);
+                await CheckStageAuthoring(Capture);
+                await CheckDialogue(Capture);
                 Expect(!detail.GetComponentsInChildren<Gesture>().Any(g=>g.name=="Inspector header"),"fixed inspector");
                 var panBefore=pan;var card=cards[current];
                 float xBefore=Focused.x;

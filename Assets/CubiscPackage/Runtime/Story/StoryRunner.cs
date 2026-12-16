@@ -32,6 +32,9 @@ namespace Cubisc.Story
         public List<Option> Options { get; } = new List<Option>();
         public long Visit { get; private set; }
         public string VisualAssetId { get; private set; } = "";
+        public string SceneAssetId { get; private set; } = "";
+        public Step Cast { get; private set; }
+        public string Focus { get; private set; } = "";
         // Presentation owns the clocks and reports natural completion. Interruption
         // clears just the named layer, without committing its held end frame.
         public Step BackgroundBoard { get; private set; }
@@ -193,6 +196,44 @@ namespace Cubisc.Story
             return node;
         }
 
+        // Resolve against the current row at playback time. The same line can
+        // be reached through branches with different actors on stage.
+        static string ResolveFocus(Step cast, Step line)
+        {
+            if (cast?.cast == null || line == null) return "";
+            string name = line.focus;
+            if (string.IsNullOrWhiteSpace(name) && cast.followSpeaker) name = line.speaker;
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            foreach (var actor in cast.cast)
+                if (actor != null && actor.name == name && actor.state != "Hidden") return name;
+            return "";
+        }
+
+        // Direct rehearsal and normal playback apply identical stage changes.
+        // Say prepares the visible line but still awaits Advance.
+        bool StageInstruction(Step step)
+        {
+            switch (step.op)
+            {
+                case "SetScene":
+                    SceneAssetId = step.assetId ?? "";
+                    return true;
+                case "SetCast":
+                    Cast = step;
+                    Focus = "";
+                    return true;
+                case "DialogVisibility":
+                    DialogVisible = step.value != 0;
+                    return true;
+                case "Say":
+                    LastSpeech = step;
+                    Focus = ResolveFocus(Cast, step);
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
         void Enter(string id, string step = null)
         {
             Current = Resolve(id);
@@ -206,10 +247,9 @@ namespace Cubisc.Story
             for (int i = 0; i < stepIndex; i++)
             {
                 var earlier = Current.steps[i];
-                switch (earlier?.op)
+                if (earlier == null || StageInstruction(earlier)) continue;
+                switch (earlier.op)
                 {
-                    case "DialogVisibility": DialogVisible = earlier.value != 0; break;
-                    case "Say": LastSpeech = earlier; break;
                     case "ShowCG": VisualAssetId = earlier.assetId; break;
                     case "HideCG": VisualAssetId = ""; break;
                 }
@@ -267,13 +307,7 @@ namespace Cubisc.Story
                         if (step.op == "Group") { ++stepIndex; break; }
                         if (step.op == "PlayStoryboard") FinishBackgroundBoard(false);
                         if (step.op == "PlayVideo") FinishBackgroundVideo();
-                        if (step.op == "DialogVisibility")
-                        {
-                            DialogVisible = step.value != 0;
-                            ++stepIndex;
-                            break;
-                        }
-                        if (step.op == "Say") LastSpeech = step;
+                        if (StageInstruction(step)) { ++stepIndex; break; }
                         if (StoryValidation.Presents(step.op)) { Step = step; return; }
                         Apply(Values, step.op, step.var, step.value);
                         ++stepIndex;

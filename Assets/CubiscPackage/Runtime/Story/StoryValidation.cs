@@ -7,6 +7,14 @@ namespace Cubisc.Story
     {
         static bool Empty(string id) => string.IsNullOrWhiteSpace(id);
         static bool Finite(float value) => !(float.IsNaN(value) || float.IsInfinity(value));
+        static bool Rgb(string value)
+        {
+            if (value == null || value.Length != 6) return false;
+            foreach (char digit in value)
+                if (!(digit >= '0' && digit <= '9' || digit >= 'a' && digit <= 'f' ||
+                      digit >= 'A' && digit <= 'F')) return false;
+            return true;
+        }
 
         // No expressions are compiled or evaluated from source text.
         internal static bool Compare(int lhs, string op, int rhs)
@@ -60,6 +68,27 @@ namespace Cubisc.Story
                 else if (!string.Equals(asset.kind, kind, StringComparison.OrdinalIgnoreCase))
                     errors.Add(label + " 资产类型应为 " + kind);
             }
+            void OptionalImage(string label, string id)
+            {
+                if (!string.IsNullOrEmpty(id)) CheckAsset(label, id, "image");
+            }
+            void CheckCast(string label, Step step)
+            {
+                if (step.spacing < -1920 || step.spacing > 1920)
+                    errors.Add(label + " 立绘间距应在 -1920 到 1920 之间");
+                if (step.cast == null) { errors.Add(label + " 缺少立绘列表"); return; }
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var actor in step.cast)
+                {
+                    if (actor == null) { errors.Add(label + " 立绘不能为空"); continue; }
+                    string item = label + " / 立绘 " + actor.name;
+                    if (Empty(actor.name) || !names.Add(actor.name)) errors.Add(item + " 角色名为空或重复");
+                    CheckAsset(item, actor.assetId, "image");
+                    if (actor.height < 10 || actor.height > 150) errors.Add(item + " 高度应为 10% 到 150%");
+                    if (actor.state != "Active" && actor.state != "Inactive" && actor.state != "Hidden")
+                        errors.Add(item + " 状态无效");
+                }
+            }
             void CheckAudio(string label, string lane, string policy, string wait)
             {
                 if (lane != "SFX" && lane != "Music" && lane != "UI")
@@ -92,6 +121,20 @@ namespace Cubisc.Story
                 if (Empty(a.path) || a.path.Contains(":") || a.path.Contains("\\") ||
                     Array.Exists(a.path.Split('/'), part => part == "." || part == ".." || Empty(part)))
                     errors.Add(a.id + " 应使用工作区内的相对路径");
+            }
+            var ui = p.ui;
+            if (ui == null) errors.Add("缺少对话界面配置");
+            else
+            {
+                OptionalImage("对话框", ui.dialogAssetId);
+                OptionalImage("选项", ui.optionAssetId);
+                OptionalImage("选项悬停", ui.optionHoverAssetId);
+                if (!Rgb(ui.textColor) || !Rgb(ui.speakerColor) || !Rgb(ui.optionColor))
+                    errors.Add("对话界面颜色应为六位十六进制 RRGGBB");
+                if (ui.fontSize < 12 || ui.fontSize > 72) errors.Add("对白字号应在 12 到 72 之间");
+                if (ui.optionFontSize < 12 || ui.optionFontSize > 60) errors.Add("选项字号应在 12 到 60 之间");
+                if (ui.dialogHeight < 160 || ui.dialogHeight > 540) errors.Add("对话框高度应在 160 到 540 之间");
+                if (ui.optionWidth < 280 || ui.optionWidth > 1680) errors.Add("选项宽度应在 280 到 1680 之间");
             }
             foreach (var v in p.variables)
             {
@@ -198,6 +241,8 @@ namespace Cubisc.Story
                                     if (step.value != 0 && step.value != 1) errors.Add(label + " 对话框可见性应为 0 或 1");
                                     break;
                                 case "Wait": if (step.durationMs < 0) errors.Add(label + " 等待时长不能为负"); break;
+                                case "SetScene": OptionalImage(label, step.assetId); break;
+                                case "SetCast": CheckCast(label, step); break;
                                 case "ShowCG": CheckAsset(label, step.assetId, "image"); break;
                                 case "PlayVideo": CheckAsset(label, step.assetId, "video"); break;
                                 case "PlayAudio":

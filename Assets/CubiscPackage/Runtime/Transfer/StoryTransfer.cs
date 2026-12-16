@@ -11,15 +11,15 @@ using Newtonsoft.Json.Linq;
 
 namespace Cubisc.Transfer
 {
-    /// <summary>Version 2 handoff. Neither import nor export replaces an existing destination.</summary>
+    /// <summary>Version 3 handoff. Neither import nor export replaces an existing destination.</summary>
     public static class StoryTransfer
     {
         private const string Manifest = "manifest.json";
         private const string Story = "story.json";
         private const string Locale = "locales/zh-CN.json";
         // Protocol feature level, separate from the Unity package version.
-        private static readonly Version Runtime = new Version(2, 0, 0);
-        private const int Schema = 2;
+        private static readonly Version Runtime = new Version(3, 0, 0);
+        private const int Schema = 3;
         private const long MaxJson = 32L << 20, MaxTotal = 8L << 30;
         private const int MaxEntries = 10000;
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
@@ -100,6 +100,7 @@ namespace Cubisc.Transfer
             var story = new JObject
             {
                 ["title"] = project.title,
+                ["ui"] = JObject.FromObject(project.ui, serializer),
                 ["variables"] = JArray.FromObject(project.variables, serializer),
                 // Templates retain their editable source. Localized playback uses instantiated nodes.
                 ["subgraphs"] = JArray.FromObject(project.subgraphs, serializer),
@@ -182,7 +183,8 @@ namespace Cubisc.Transfer
             Require(hashes.Count + 1 == entries.Count, "ZIP 含未声明的文件");
             Require(hashes.ContainsKey(Story) && hashes.ContainsKey(Locale), "缺少剧情或中文语言表");
             var json = ReadJson(entries[Story], hashes[Story], scratch);
-            Require(json["nodes"] is JArray && json["variables"] is JArray && json["subgraphs"] is JArray, "剧情数据不完整");
+            Require(json["nodes"] is JArray && json["variables"] is JArray && json["subgraphs"] is JArray &&
+                json["ui"] is JObject, "剧情数据不完整");
             ProcessText((JArray)json["nodes"], ReadJson(entries[Locale], hashes[Locale], scratch), false);
             var serializer = Serializer();
             var result = new StoryProject
@@ -192,6 +194,7 @@ namespace Cubisc.Transfer
                 title = json.Value<string>("title") ?? manifest.Value<string>("projectId"),
                 contentVersion = manifest.Value<string>("contentVersion"),
                 entry = manifest.Value<string>("entry"),
+                ui = json["ui"].ToObject<DialogueSkin>(serializer),
                 nodes = json["nodes"].ToObject<List<Node>>(serializer),
                 subgraphs = json["subgraphs"].ToObject<List<SubgraphAsset>>(serializer),
                 variables = json["variables"].ToObject<List<Variable>>(serializer),

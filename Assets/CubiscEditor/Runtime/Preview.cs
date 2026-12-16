@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Cubisc.Audio;
+using Cubisc.Presentation;
 using Cubisc.Story;
 using Cysharp.Threading.Tasks;
 using Newtonsoft.Json;
@@ -22,6 +23,10 @@ namespace Cubisc.Studio
         }
 
         StoryRunner preview;
+        DialoguePlayback reading;
+        DialogueStage dialogue;
+        DialogueControls transport;
+        bool beforeLog;
         StoryProject rehearsal;
         readonly List<RehearsalPoint> checkpoints = new List<RehearsalPoint>();
         string rehearsalRevision;
@@ -51,7 +56,8 @@ namespace Cubisc.Studio
             }
             rehearsal = JsonConvert.DeserializeObject<StoryProject>(revision);
             simulated = (!string.IsNullOrEmpty(node) && node != rehearsal.entry) || !string.IsNullOrEmpty(step) || at > 0;
-            preview = new StoryRunner(rehearsal, node, step);
+            reading = new DialoguePlayback(rehearsal, node, step);
+            preview = reading.Runner;
             if (preview.Step != null) preview.ElapsedMs = Math.Max(0, at);
             modal = true;
             session = new CancellationTokenSource();
@@ -65,6 +71,7 @@ namespace Cubisc.Studio
             if (preview == null && session == null) return;
             ++previewEpoch;
             preview = null;
+            transport = null; reading = null; dialogue = null;
             rehearsal = null;
             activeBoard = null;
             session?.Cancel();
@@ -77,7 +84,7 @@ namespace Cubisc.Studio
 
         void RestorePoint(RehearsalPoint point)
         {
-            preview.Restore(point.snapshot);
+            reading.RestoreCheckpoint(point.snapshot);
             ++previewEpoch;
             sound.StopAll();
             simulated = point.simulated;
@@ -85,9 +92,12 @@ namespace Cubisc.Studio
             RenderPreview(true);
         }
 
-        void Advance()
+        void Advance() => StepPreview(false);
+
+        void StepPreview(bool playing)
         {
-            if (preview == null || preview.Options.Count != 0 || renderFrame == Time.frameCount) return;
+            if (preview == null || preview.Options.Count != 0 || renderFrame == Time.frameCount || transport?.IsOpen == true) return;
+            if(!playing)reading.SetMode(ReadMode.Manual);
             if (preview.Ended) { Dismiss(); return; }
             if (pendingVoice) sound.Stop(preview.Step.lane);
             automaticSteps = 0;
@@ -98,7 +108,7 @@ namespace Cubisc.Studio
         void ChoosePreview(string id, long visit)
         {
             if (preview == null) return;
-            if (!preview.TryChoose(id, visit) && preview.Error.Length == 0) return;
+            if (!reading.Choose(id, visit) && preview.Error.Length == 0) return;
             automaticSteps = 0;
             RenderPreview(false);
         }
@@ -151,6 +161,8 @@ namespace Cubisc.Studio
             Btn(popup, L("退出  Esc","Exit  Esc"), W - 168, 15, 140, 38, Dismiss, "close", Tile);
             float width = W - 356, height = H - 192;
             previewStage = Box(popup, 28, 92, width, height, "0A0A0A", "rounded", true);
+            dialogue = new DialogueStage(previewStage, rehearsal.ui, LoadImage, font);
+            dialogue.DrawScene(preview);
             backdrop = StageImage("Backdrop");
             if (!string.IsNullOrEmpty(preview.VisualAssetId)) ShowTexture(backdrop, preview.VisualAssetId);
             if(keepBoard)boardLayer.SetParent(previewStage,false);
@@ -210,6 +222,7 @@ namespace Cubisc.Studio
                 checkpoints.Add(new RehearsalPoint { name = label, snapshot = preview.Snapshot(), simulated = simulated });
                 if (checkpoints.Count > 64) checkpoints.RemoveAt(0);
             }
+            reading.Record();
             PreviewSidebar();
             PreviewBar();
         }
@@ -245,39 +258,22 @@ namespace Cubisc.Studio
         }
 
         void Speak(string speaker, string text, string color)
+            => dialogue.Speak(speaker,text,()=>Guard(Advance));
+
+        void PresentOptions() => dialogue.Options(preview,(id,visit)=>Guard(()=>ChoosePreview(id,visit)));
+
+        void AfterRewind()
         {
-            float w = previewStage.sizeDelta.x - 108, h = 176;
-            var panel = Box(previewStage, 54, previewStage.sizeDelta.y - h - 34, w, h, "181818ED", "rounded");
-            Appear(panel,9);
-            Box(panel, 25, 24, 3, 21, color);
-            Label(panel, speaker, 40, 15, w - 80, 39, 18, color, true);
-            var area = Scroll(panel, 28, 62, w - 56, 91, out _);
-            var line = Label(area, text ?? "", 0, 0, w - 60, 94, 23, White, false, TextAnchor.UpperLeft, true);
-            float needed = Mathf.Max(94, line.preferredHeight + 10);
-            SetHeight(line.rectTransform, needed);
-            SetHeight(area, needed);
-            var tap = area.parent.gameObject.AddComponent<Gesture>();
-            tap.click = e => { if (e.button == PointerEventData.InputButton.Left) Guard(Advance); };
+            ++previewEpoch;
+            sound.StopAll();
+            automaticSteps=0;
+            RenderPreview(true);
         }
 
-        void PresentOptions()
+        void CoverPreview(bool cover)
         {
-            float h = Mathf.Min(previewStage.sizeDelta.y - 150, preview.Options.Count * 70);
-            float top = (previewStage.sizeDelta.y - h) * .5f;
-            float x = (previewStage.sizeDelta.x - 630) * .5f;
-            Box(previewStage, 0, 0, previewStage.sizeDelta.x, previewStage.sizeDelta.y, "09090950");
-            Label(previewStage, preview.Current.title, x, top - 57, 630, 44, 22, White, true, TextAnchor.MiddleCenter);
-            var list = Scroll(previewStage, x, top, 630, h, out _);
-            int i = 0;
-            long visit = preview.Visit;
-            foreach (var option in preview.Options)
-            {
-                string label = (i + 1).ToString("00") + "    " + option.text;
-                var button=Btn(list, label, 0, i * 70, 630, 58, () => ChoosePreview(option.id, visit), null, "303030F8", White, 18);
-                TweenInCard(button,i);
-                i++;
-            }
-            SetHeight(list, i * 70);
+            if (cover) { beforeLog=frozen; PausePreview(true); }
+            else PausePreview(beforeLog);
         }
 
         void PreviewSidebar()
@@ -328,6 +324,9 @@ namespace Cubisc.Studio
             var track = Box(popup, 28, y, W - 356, 20, "00000000", null, true);
             Box(track, 0, 8, W - 356, 4, Line);
             cueProgress = Box(track, 0, 8, 0, 4, Cyan);
+            transport=new DialogueControls(popup,font,reading,English,AfterRewind,CoverPreview,
+                message=>Notify(message,true));
+            transport.DrawBar(28,y+24,408,38);
             if (cueLength > 0)
             {
                 var gestures = track.gameObject.AddComponent<Gesture>();
@@ -349,7 +348,7 @@ namespace Cubisc.Studio
                 });
             }
             cueReadout = Label(popup, preview.Ended ? L("预览结束","Preview ended") :
-                preview.Options.Count > 0 ? L("选择一个选项继续","Select an option to continue") : L("单击画面或按空格继续","Click the stage or press Space to continue"), 30, y + 24, W - 690, 38, 15, Muted);
+                preview.Options.Count > 0 ? L("选择一个选项继续","Select an option to continue") : L("单击画面或按空格继续","Click the stage or press Space to continue"), 458, y + 24, W - (cueLength > 0 ? 1090 : 966), 38, 14, Muted);
             if (preview.Options.Count == 0)
                 Btn(popup, preview.Ended ? L("结束预览","End preview") : preview.Step?.op == "Say" ? L("继续","Continue") : L("跳过","Skip"),
                     W - 490, y + 24, 162, 38, Advance, "next", Accent, White);
@@ -511,7 +510,14 @@ namespace Cubisc.Studio
                 RenderPreview(true);
                 return;
             }
-            if (renderFrame == Time.frameCount) return;
+            if (renderFrame == Time.frameCount || transport?.IsOpen == true) return;
+            if (!frozen)
+            {
+                var move = reading.Tick(Time.unscaledDeltaTime);
+                if (move == ReadAction.Restored) { AfterRewind(); return; }
+                if (move == ReadAction.Advance) { StepPreview(true); return; }
+                if (reading.Mode == ReadMode.Rewind) return;
+            }
             if (previewSoundStatus && previewSoundStatus.text != sound.Status) previewSoundStatus.text = sound.Status;
             if (player && filmStarted && player.texture && film.texture != player.texture)
                 SetFilmFrame(film, player.texture);

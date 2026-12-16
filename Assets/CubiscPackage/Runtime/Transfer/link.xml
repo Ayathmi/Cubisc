@@ -9,6 +9,8 @@
     <type fullname="Cubisc.Story.Option" preserve="all" />
     <type fullname="Cubisc.Story.Effect" preserve="all" />
     <type fullname="Cubisc.Story.Step" preserve="all" />
+    <type fullname="Cubisc.Story.DialogueSkin" preserve="all" />
+    <type fullname="Cubisc.Story.Portrait" preserve="all" />
     <type fullname="Cubisc.Story.Media" preserve="all" />
     <type fullname="Cubisc.Story.Board" preserve="all" />
     <type fullname="Cubisc.Story.Clip" preserve="all" />
