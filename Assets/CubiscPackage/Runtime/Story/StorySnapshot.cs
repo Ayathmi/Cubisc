@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Cubisc.Story
+{
+    public sealed partial class StoryRunner
+    {
+        public string Snapshot()
+        {
+            if (Current == null || !string.IsNullOrEmpty(Error))
+                throw new InvalidOperationException("当前没有可保存的剧情位置");
+            // Whitelisted runtime state only. Never serialize authoring data, absolute
+            // paths, localized text, machine/user data, or native audio handles.
+            var vars = new JObject();
+            foreach (var key in declarations.Keys) vars[key] = Values[key];
+            var history = new JArray();
+            foreach (var selection in choices)
+                history.Add(new JObject
+                {
+                    ["nodeId"] = selection.nodeId,
+                    ["optionId"] = selection.optionId,
+                    ["visit"] = selection.visit
+                });
+            return new JObject
+            {
+                ["saveVersion"] = 2,
+                ["projectId"] = project.projectId,
+                ["revisionId"] = project.revisionId,
+                // Retain the old key for v1 projects only. Free-form release labels
+                // are editorial metadata, not part of a runtime save.
+                ["contentVersion"] = project.revisionId == 0 ? project.contentVersion : "",
+                ["cursor"] = new JObject
+                {
+                    ["nodeId"] = Current.id,
+                    ["stepId"] = Step?.id ?? "",
+                    ["phase"] = "running",
+                    ["visit"] = Visit
+                },
+                ["vars"] = vars,
+                ["choices"] = history,
+                ["visualAssetId"] = VisualAssetId,
+                ["backgroundBoard"] = BackgroundBoard?.id ?? "",
+                ["backgroundBoardMs"] = BackgroundBoardMs,
+                ["backgroundVideo"] = BackgroundVideo?.id ?? "",
+                ["backgroundVideoMs"] = BackgroundVideoMs,
+                ["dialogVisible"] = DialogVisible,
+                ["speechId"] = LastSpeech?.id ?? "",
+                ["elapsedMs"] = ElapsedMs
+            }.ToString(Formatting.Indented);
+        }
+
+        static string Text(JToken value)
+        {
+            if (value?.Type != JTokenType.String) throw new InvalidDataException("存档字符串无效");
+            return (string)value;
+        }
+
+        static long Number(JToken token)
+        {
+            if (token?.Type != JTokenType.Integer || !long.TryParse(token.ToString(), out long result))
+                throw new InvalidDataException("存档数字无效");
+            return result;
+        }
+
+        public void Restore(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json.Length > StorySaveStore.MaxBytes)
+                throw new InvalidDataException("存档为空或过大");
+            JObject state;
+            using (var stream = new StringReader(json))
+            using (var reader = new JsonTextReader(stream) { DateParseHandling = DateParseHandling.None, MaxDepth = 16 })
+            {
+                state = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                if (reader.Read()) throw new InvalidDataException("存档含多余内容");
+            }
+            long revision = state["revisionId"] == null ? 0 : Number(state["revisionId"]);
+            // A later revision can restore an earlier slot only if every stable reference
+            // below is still valid. A display-only edit should never invalidate a slot.
+            if (Number(state["saveVersion"]) != 2 || Text(state["projectId"]) != project.projectId ||
+                revision < 0 || revision > project.revisionId ||
+                (revision == 0 && Text(state["contentVersion"]) != project.contentVersion))
+                throw new InvalidDataException("存档项目或内容版本不匹配，请先迁移存档");
+
+            var cursor = state["cursor"] as JObject;
+            var vars = state["vars"] as JObject;
+            var history = state["choices"] as JArray;
+            if (cursor == null || vars == null || history == null ||
+                vars.Count != declarations.Count || Text(cursor["phase"]) != "running")
+                throw new InvalidDataException("存档结构无效");
+
+            // Verify the entire snapshot before modifying even a single live value.
+            var loadedValues = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var v in declarations.Values)
+            {
+                long raw = Number(vars[v.id]);
+                if (raw < v.min || raw > v.max) throw new InvalidDataException("变量超出范围 " + v.id);
+                loadedValues.Add(v.id, (int)raw);
+            }
+            long visit = Number(cursor["visit"]);
+            if (visit <= 0 || visit > long.MaxValue - InstructionLimit)
+                throw new InvalidDataException("存档访问序号无效");
+            var loadedChoices = new List<Selection>();
+            long previous = 0;
+            foreach (var value in history)
+            {
+                if (!(value is JObject item)) throw new InvalidDataException("存档选项内容无效");
+                var owner = Resolve(Text(item["nodeId"]));
+                string option = Text(item["optionId"]);
+                long index = Number(item["visit"]);
+                if (index <= previous || index >= visit || owner.type != "Choice" || !owner.options.Exists(o => o.id == option))
+                    throw new InvalidDataException("存档选择历史无效");
+                loadedChoices.Add(new Selection { nodeId = owner.id, optionId = option, visit = index });
+                previous = index;
+            }
+
+            var loadedNode = Resolve(Text(cursor["nodeId"]));
+            string stepId = Text(cursor["stepId"]);
+            int indexInBlock = 0;
+            Step loadedStep = null;
+            var visible = new List<Option>();
+            if (loadedNode.type == "Block")
+            {
+                indexInBlock = loadedNode.steps.FindIndex(s => s.id == stepId);
+                if (indexInBlock < 0 || !StoryValidation.Presents(loadedNode.steps[indexInBlock].op))
+                    throw new InvalidDataException("存档步骤已失效");
+                loadedStep = loadedNode.steps[indexInBlock];
+            }
+            else if (stepId.Length != 0 || (loadedNode.type != "Choice" && loadedNode.type != "End"))
+                throw new InvalidDataException("存档位置不是可恢复的步骤");
+            if (loadedNode.type == "Choice")
+            {
+                foreach (var option in loadedNode.options)
+                    if (Available(option, loadedValues)) visible.Add(option);
+                if (visible.Count == 0) throw new InvalidDataException("存档位置没有可用选项");
+            }
+
+            string visual = state["visualAssetId"] == null ? "" : Text(state["visualAssetId"]);
+            if (visual != "" && !project.assets.Exists(media => media.id == visual))
+                throw new InvalidDataException("存档图片已失效");
+            if (state["dialogVisible"] != null && state["dialogVisible"].Type != JTokenType.Boolean)
+                throw new InvalidDataException("存档对话框状态无效");
+            bool showDialog = state.Value<bool?>("dialogVisible") ?? true;
+            string speechId = state["speechId"] == null ? "" : Text(state["speechId"]);
+            Step speech = loadedStep?.op == "Say" ? loadedStep : null;
+            if (speechId.Length != 0)
+            {
+                foreach (var n in nodes.Values)
+                {
+                    if (n.type != "Block") continue;
+                    var line = n.steps.Find(s => s.op == "Say" && s.id == speechId);
+                    if (line != null) { speech = line; break; }
+                }
+                if (speech?.id != speechId || (loadedStep?.op == "Say" && speech != loadedStep))
+                    throw new InvalidDataException("存档对白已失效");
+            }
+            var board = state["board"] as JObject;
+            var time = state["elapsedMs"] ?? board?["timeMs"];
+            long elapsed = time == null ? 0 : Number(time);
+            if (elapsed < 0 || elapsed > int.MaxValue) throw new InvalidDataException("存档时间超出范围");
+            if (loadedStep?.op == "PlayStoryboard")
+            {
+                var storyboard = project.boards.Find(b => b.id == loadedStep.boardId);
+                if (storyboard == null || elapsed > storyboard.durationMs ||
+                    (board != null && Text(board["id"]) != loadedStep.boardId))
+                    throw new InvalidDataException("分镜位置无效");
+            }
+
+            Step Background(string key, string operation, out int ms)
+            {
+                string id = Text(state[key]);
+                long timeMs = Number(state[key + "Ms"]);
+                if (timeMs < 0 || timeMs > int.MaxValue || (id.Length == 0 && timeMs != 0))
+                    throw new InvalidDataException("后台播放位置无效");
+                ms = (int)timeMs;
+                if (id.Length == 0) return null;
+                if (loadedStep?.op == operation) throw new InvalidDataException("重复的播放层");
+                foreach (var n in nodes.Values)
+                {
+                    if (n.type != "Block") continue;
+                    var s = n.steps.Find(item => item.id == id && item.op == operation && item.background);
+                    if (s == null) continue;
+                    if (operation == "PlayStoryboard" && project.boards.Exists(b => b.id == s.boardId && timeMs <= b.durationMs))
+                        return s;
+                    if (operation == "PlayVideo" && project.assets.Exists(a => a.id == s.assetId && a.kind == "video"))
+                        return s;
+                }
+                throw new InvalidDataException("后台播放指令已失效");
+            }
+            var sequence = Background("backgroundBoard", "PlayStoryboard", out int sequenceMs);
+            var video = Background("backgroundVideo", "PlayVideo", out int videoMs);
+            Current = loadedNode;
+            Step = loadedStep;
+            stepIndex = indexInBlock;
+            Options.Clear();
+            Options.AddRange(visible);
+            Values.Clear();
+            foreach (var pair in loadedValues) Values.Add(pair.Key, pair.Value);
+            choices.Clear();
+            choices.AddRange(loadedChoices);
+            VisualAssetId = visual;
+            BackgroundBoard = sequence;
+            BackgroundBoardMs = sequenceMs;
+            BackgroundVideo = video;
+            BackgroundVideoMs = videoMs;
+            DialogVisible = showDialog;
+            LastSpeech = speech;
+            ElapsedMs = (int)elapsed;
+            Visit = visit;
+            Error = "";
+        }
+    }
+}

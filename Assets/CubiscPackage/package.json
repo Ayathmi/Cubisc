@@ -1,0 +1,13 @@
+{
+  "name": "com.meowbrew.cubisc",
+  "displayName": "Cubisc",
+  "version": "0.3.0",
+  "unity": "6000.7",
+  "description": "Cubisc ADV runtime, presentation services and story interchange.",
+  "author": { "name": "Meowbrew Games" },
+  "dependencies": {
+    "com.unity.ugui": "2.7.0",
+    "com.cysharp.unitask": "2.5.11",
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
+  }
+}

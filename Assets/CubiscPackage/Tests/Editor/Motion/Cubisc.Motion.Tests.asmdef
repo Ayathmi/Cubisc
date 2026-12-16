@@ -1,0 +1,6 @@
+{
+    "name": "Cubisc.Motion.Tests",
+    "rootNamespace": "Cubisc.Motion.Tests",
+    "references": [ "Cubisc.Motion", "UnityEngine.UI", "Unity.TextMeshPro" ],
+    "includePlatforms": [ "Editor" ]
+}

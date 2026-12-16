@@ -1,0 +1,6 @@
+{
+  "name": "Cubisc.Transfer.Tests",
+  "rootNamespace": "Cubisc.Transfer.Tests",
+  "references": [ "Cubisc.Transfer", "Cubisc.Story", "Cubisc.Transfer.Editor" ],
+  "includePlatforms": [ "Editor" ]
+}

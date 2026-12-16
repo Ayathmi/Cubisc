@@ -1,0 +1,6 @@
+{
+  "name": "Cubisc.Framework.Tests",
+  "rootNamespace": "Cubisc.Framework.Tests",
+  "references": [ "Cubisc.Framework", "UniTask" ],
+  "includePlatforms": [ "Editor" ]
+}

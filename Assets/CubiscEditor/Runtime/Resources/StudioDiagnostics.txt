@@ -1,0 +1,60 @@
+缺少项目、节点、变量、资产或分镜列表|Missing project data
+ID 为空或重复|Missing or duplicate ID
+缺少资产|Missing asset
+资产类型应为|Expected media type
+声音通道无效|Invalid audio channel
+播放策略无效|Invalid playback policy
+等待方式无效|Invalid wait mode
+缺少变量|Missing variable
+缺少项目 ID|Missing project ID
+内部版本 ID 应为非负整数|Invalid revision
+视频帧数或帧率无效|Invalid video length or rate
+应使用工作区内的相对路径|Use a workspace-relative path
+变量上下限或初值无效|Invalid range or initial value
+当前只支持本局整数变量|Use a per-run integer variable
+分镜时长应大于零|The sequence must have a positive duration
+缺少片段列表|Missing clip list
+时间超出分镜范围|Clip outside sequence
+透明度应在 0 到 1 之间|Opacity must be between 0 and 1
+未知片段|Unknown clip
+节点坐标无效|Invalid node position
+请指定有效的入口节点|Set a valid entry node
+缺少步骤或选项列表|Missing steps or options
+未连接到有效的剧情节点|Connect this port to a valid node
+缺少选项|No options
+选项文本为空|Empty option
+缺少效果列表|Missing effects
+未知变量操作|Unknown variable operation
+所有选项均有条件，需连接保底出口|Every option is conditional. Connect a fallback.
+组合指令的步骤必须连续且位于同一段落|Group consecutive steps in the same block
+组合指令名称为空或不一致|Missing or inconsistent group name
+台词为空|Empty dialogue
+对话框可见性应为 0 或 1|Dialogue visibility must be 0 or 1
+等待时长不能为负|Negative wait duration
+找不到分镜|Missing sequence
+未知步骤|Unknown step
+未知节点|Unknown node
+子图包含自身|A subgraph cannot contain itself
+父节点必须是有效子图|Parent must be a subgraph
+无法到达可展示步骤或结局，请检查即时循环|No interactive step or ending reachable. Check for loops.
+请选择同一段落中至少两条连续步骤|Select at least two consecutive steps in the same block.
+组合指令名称不能为空|Enter a name for the command
+请先解包已封装的步骤|Unpack existing groups first.
+请选择工作区目录|Select a workspace
+找不到项目目录|Project folder missing
+图片数据无法解码|Could not decode image
+图片超过 64 MiB，请先制作代理图|Image exceeds 64 MiB. Use a proxy.
+无法读取图片尺寸或像素数超过 32 MP|Invalid dimensions or over 32 megapixels
+文件头与扩展名不匹配|File does not match its extension
+项目缺少必需字段|Missing required fields
+项目文件头损坏，无法保存|Damaged project header. Cannot save.
+项目内部版本无效|Invalid revision
+请输入整数|Enter an integer
+角色|Character
+分镜|Sequence
+节点|Node
+变量|Variable
+资产|Asset
+片段|Clip
+选项|Option
+步骤|Step

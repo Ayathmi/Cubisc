@@ -1,0 +1,6 @@
+{
+  "name": "Cubisc.Framework",
+  "rootNamespace": "Cubisc.Framework",
+  "references": [ "UniTask" ],
+  "noEngineReferences": true
+}

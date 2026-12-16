@@ -1,0 +1,5 @@
+{
+    "name":"Cubisc.Audio.Tests",
+    "references":["Cubisc.Audio","UniTask"],
+    "includePlatforms":["Editor"]
+}

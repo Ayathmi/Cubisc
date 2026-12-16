@@ -1,0 +1,6 @@
+{
+  "name": "Cubisc.Story.Tests",
+  "rootNamespace": "Cubisc.Story.Tests",
+  "references": ["Cubisc.Story"],
+  "includePlatforms": ["Editor"]
+}

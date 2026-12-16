@@ -1,0 +1,8 @@
+{
+  "name": "Cubisc.Transfer",
+  "rootNamespace": "Cubisc.Transfer",
+  "references": [ "Cubisc.Story" ],
+  "overrideReferences": true,
+  "precompiledReferences": [ "Newtonsoft.Json.dll" ],
+  "noEngineReferences": true
+}

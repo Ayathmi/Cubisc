@@ -1,0 +1,94 @@
+# Cubisc · Unity 运行包
+
+本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.3.0.unitypackage`。同一项目只保留一份 Cubisc 源码。
+
+1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。当前仓库已在 Assets 中安装 UniTask，无需重复引入。`.unitypackage` 内的 `package.json` 记录版本与依赖，导入时不会自动安装依赖。
+2. 选择 **Assets → Import Package → Custom Package…**，打开 `.unitypackage`，保留全部条目并点击 **Import**。编译完成后可通过 **Cubisc → Tests → Transfer** 验证故事交接。
+3. 导入后文件位于 `Assets/CubiscPackage`。包内包含运行时、Unity 导入工具、测试和说明。Windows 创作端单独分发，故事 ZIP 通过 **Cubisc → Import Story Package** 接收。
+
+从 Cubisc 源工程重新导出时选择 **Cubisc → Build → Export Unity Package**，或在 Unity 批处理模式使用 `-executeMethod Cubisc.Editor.RuntimePackageBuild.Export -cubiscPackageOutput "<输出路径>.unitypackage"`。
+
+## 引用边界
+
+| 程序集 | 作用 |
+|---|---|
+| `Cubisc.Framework` | 作用域、控制器、命令、事件、UI 导航。使用异步 API 时同时引用 `UniTask` |
+| `Cubisc.Story` | 剧情数据、图校验、子图、执行器、快照与本地文件 |
+| `Cubisc.Transfer` | 协议 v2 的完整交接 ZIP 导入导出，依赖 `Cubisc.Story` |
+| `Cubisc.Transfer.Editor` | Unity Editor 的技术接收菜单，在发行 Player 中排除 |
+| `Cubisc.Audio` | 音频队列与播放适配接口 |
+| `Cubisc.Motion` | UGUI、TMP 与 Transform 的补间、停止和复用。见 [接入示例与分配边界](Runtime/Motion/README.md) |
+
+## 0.3.0 数据与运行约定
+
+请新建项目。此版不提供旧项目迁移，交接包和存档各自使用版本 2。包版本号与数据版本分别管理。
+
+- **修订和存档**　Studio 成功写入工作区时递增 `StoryProject.revisionId`。`contentVersion` 是显示标签。游戏侧可用 `new StorySaveStore(Application.persistentDataPath)` 写本地槽位。`saveVersion=2` 使用稳定 ID 保存游标、分支记录、变量和画面，记录后台分镜与独立视频的位置。加载时会拒绝更高的修订号或失效的引用。
+- **变量和分镜**　改名只修改 `name`。条件、变量增减、选择项和分镜引用使用 `id`。`Option.condition` 决定选项是否出现，提交时再次校验。全部选项均有条件时需要连接保底出口。
+- **指令组**　段落的 `steps` 按显示顺序存放。`op="Group"` 的组头使用 `id` 和 `commandName`，直接子项用 `commandId` 指向组头。`StoryGraph.CommandLayout` 提供层级与连续区间。用 `PackCommand`、`MoveCommand` 和 `UnpackCommand` 操作完整区间。组头跳过执行，折叠状态只影响编辑器显示。`DialogVisibility` 通过 `value` 的 0 和 1 隐藏和显示对话框。
+- **子图资产**　对已有子图调用 `StoryGraph.SaveSubgraph(project, groupId, name)`，再用 `InstantiateSubgraph(project, assetId, parent, x, y)` 创建实例。`ApplySubgraph` 用实例内容更新资产和其他实例，已连接的外部端口受保护。`RevertSubgraph` 只还原当前实例，`DetachSubgraph` 切断关联。运行时沿实例的实际节点和端口执行。
+- **播放和中断**　`PlayStoryboard` 和 `PlayVideo` 的 `background=true` 允许故事继续。宿主按 `StoryRunner.BackgroundBoard`、`BackgroundVideo` 及各自进度同步呈现。`StopStoryboard` 清除后台分镜及其音轨，不提交结束 CG。`StopVideo` 只清除独立视频。`HideCG` 清除静态背景。宿主收到 `StopAudio` 时，应停播并清空 `lane` 对应的队列，`All` 表示全部通道。Studio 的 `Preview.cs` 提供具体接入示例。
+- **分镜曲线**　`FilmTime` 提供 24、25、30、60 帧时间码、修剪和拆分，范围含起点、不含终点。`Clip.animated` 的位 0 至 6 依次代表水平位移、垂直位移、宽度、高度、等比缩放、旋转、不透明度。`pose` 保存静态值，每个 `FilmKey.channels` 只记录该帧实际有键的属性。`FilmTime.Animate` 开关单项动画，关闭时采样为静态值并清除该项的所有键。`FilmTime.Write` 修改数值，`FilmTime.Pose` 在片段内按帧采样。入、出切线可指定斜率，未设置时使用相邻两点的直线斜率。解码、合成和着色器由宿主呈现层执行。
+- **声音**　三路队列各可等待 64 项。三参数播放工厂 `(lane, source, slice)` 可以读取 `AudioSlice` 源入点、长度和淡入淡出。Studio 使用 Wwise 0 到 10 整数档，完整文件可走 Wwise PCM 外部源模板，剪辑和淡化通过 Windows PCM16 WAV 源音试听。游戏侧需在自己的音频适配中处理切段和增益。
+
+## 注册模型、UI 服务与命令
+
+`CubiscApp.Create()` 创建根容器，自动按作用域注册 `EventBus`、`CommandBus`、`IUIService`。下面的 UGUI 宿主把页面切换注册为命令。把两个不同的页面根对象分别绑定到 Home、Editor，在独立的常驻宿主上挂载脚本。
+
+```csharp
+using Cubisc.Framework;
+using UnityEngine;
+
+public sealed class Desk : MonoBehaviour
+{
+    public GameObject Home, Editor;
+    sealed class Model { public string Page = "home"; }
+    readonly struct Navigate
+    {
+        public readonly string Key;
+        public Navigate(string key) { Key = key; }
+    }
+    Scope app;
+    Controller<Model> controller;
+
+    void Awake()
+    {
+        app = CubiscApp.Create();
+        app.RegisterInstance(new Model());
+        var ui = app.Resolve<IUIService>();
+        ui.Register("home", Home.SetActive);
+        ui.Register("edit", Editor.SetActive);
+        controller = app.Bind<Model>(model => ui.Show(model.Page));
+        controller.OnCommand<Navigate>(cmd => controller.Model.Page = cmd.Key);
+    }
+
+    public void OpenEditor() => controller.Commands.Execute(new Navigate("edit"));
+    public void BackHome() => controller.Commands.Execute(new Navigate("home"));
+    void OnDestroy() => app?.Dispose();
+}
+```
+
+注册页面时调用一次隐藏回调。切换成功后仅当前页面可见。同页重复 `Show` 保持原画面。页面激活过程中请勿递归切换。`Bind` 初次绑定、命令或事件处理成功后触发渲染，也可传入实现 `IView<TModel>` 的对象。
+
+## 生命周期与线程
+
+- `RegisterInstance` 默认由调用方释放，传 `own: true` 可转移所有权。`RegisterSingleton` 在注册处创建共享实例。`RegisterScoped` 在每个请求作用域中分别缓存。`RegisterTransient` 每次解析新建。工厂显式接收 `Scope`，不依赖运行时反射。
+- 打开文档或预览时可调用 `app.CreateScope()`，结束时释放该子作用域。默认各自拥有独立的 UI、命令和事件。关闭父级时先取消生命周期令牌，再按逆序释放子作用域和拥有的资源。可用 `scope.Own(bus.Subscribe<T>(...))` 绑定手动订阅。
+- 所有服务的注册、调用和释放由宿主线程串行管理。后台工作结束后，涉及 UI 的命令应先用 `await UniTask.SwitchToMainThread()` 返回主线程，再更新模型。
+- 同一作用域每种命令只注册一个处理器。异步命令通过 `OnCommandAsync<T>((command, token) => ...)` 注册，调用处 `await controller.Commands.ExecuteAsync(command, cancellationToken)`。将令牌传给实际 IO 或在分段处理间检查它，取消与异常通过等待者返回。控制器解除绑定后，迟到的异步完成不会触发渲染。
+- `EventBus.Subscribe<T>` 支持多个订阅者。只接受 struct 类型消息。同一发布中新增的订阅从下一次发布生效，退订立即生效，嵌套发布也遵循此规则。订阅者抛错时异常传递给发布者。零分配指标只针对预热后的同步 `Publish` 路径，订阅、异步指令、用户回调自身及 UI 重建另行测量。
+
+## Studio 与技术接收
+
+在 Unity 菜单选择 **Cubisc → Import Story Package**，选择完整 ZIP。先在系统临时目录核对版本、路径、清单、哈希、语言表、素材文件头、分镜与控制流。确认后才在 Unity 工程的 Temp 中整理文件，成功时整目录移入 `Assets/CubiscGenerated/<项目>/r00000001/` 并选中 `project.json`，其中编号取自修订 ID。取消不写 Assets。已有修订拒绝覆盖。Windows 保留名、路径和 Unity 特殊目录名不会作为落地目录直接使用，必要时改用稳定摘要。逻辑资产 ID 保留，物理文件重映射为 `assets/<sha256>.<扩展名>`。
+
+交接 ZIP 的清单使用 `schemaVersion=2` 和 `minRuntime=2.0.0`。接收端拒绝 v1 清单。
+
+运行时也可以调用 `StoryTransfer.Import(zipPath, newDirectory)`，接收目录须尚未创建。返回的 `StoryProject` 已解析基础语言和分镜，媒体按相对路径存放。调用方负责保存工作区的 `project.json`。导出用 `StoryTransfer.Export(project, directory, zipPath)`，必须指定新文件名。同步 IO 可在后台执行，期间避免并发修改项目。
+
+交接 v2 支持简体中文语言表、指令组、子图资产、分镜曲线和本工作区的媒体类型。限制为 10,000 个文件、总展开量 8 GiB、JSON 合计 32 MiB，并检查异常压缩比。清单摘要用于发现损坏，发送者身份仍需单独确认。接收后的文件仍需在目标平台执行素材转换、业务音频映射与打包。对外安装包后，建议在宿主 Assets 下保留 `Runtime/Transfer/link.xml` 中的 DTO 保留规则，并在 IL2CPP Player 验证反射读写。
+
+## 复验入口
+
+- **Cubisc → Tests → Framework** 调用 `Cubisc.Framework.Tests.FrameworkChecks.Run()`。检查作用域隔离、销毁顺序、循环依赖、重入事件、命令、异步取消、UI 切换。预热后对两名订阅者同步发布 100,000 次，以 `GC.GetAllocatedBytesForCurrentThread()` 测量当前线程，任何非零增量都会抛错。
+- **Cubisc → Tests → Transfer** 使用独立临时工程生成测试故事和媒体，覆盖版本、指令组、子图实例、曲线、确定性导出、拒绝篡改、路径越界、取消接收和同名修订保护。

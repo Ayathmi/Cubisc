@@ -1,0 +1,5 @@
+{
+    "name": "Cubisc.Motion",
+    "rootNamespace": "Cubisc.Motion",
+    "references": [ "UnityEngine.UI", "Unity.TextMeshPro" ]
+}

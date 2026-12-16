@@ -1,0 +1,8 @@
+{
+  "name": "Cubisc.Transfer.Editor",
+  "rootNamespace": "Cubisc.Transfer.Editor",
+  "references": [ "Cubisc.Transfer", "Cubisc.Story" ],
+  "includePlatforms": [ "Editor" ],
+  "overrideReferences": true,
+  "precompiledReferences": [ "Newtonsoft.Json.dll" ]
+}

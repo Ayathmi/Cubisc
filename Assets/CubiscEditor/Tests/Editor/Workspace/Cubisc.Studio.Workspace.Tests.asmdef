@@ -1,0 +1,6 @@
+{
+  "name": "Cubisc.Studio.Workspace.Tests",
+  "rootNamespace": "Cubisc.Studio.Tests",
+  "references": ["Cubisc.Studio", "Cubisc.Story"],
+  "includePlatforms": ["Editor"]
+}

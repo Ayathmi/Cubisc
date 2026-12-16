@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+
+namespace Cubisc.Story
+{
+    internal static class StoryValidation
+    {
+        static bool Empty(string id) => string.IsNullOrWhiteSpace(id);
+        static bool Finite(float value) => !(float.IsNaN(value) || float.IsInfinity(value));
+
+        // No expressions are compiled or evaluated from source text.
+        internal static bool Compare(int lhs, string op, int rhs)
+        {
+            switch (op)
+            {
+                case "gt": case ">": return lhs > rhs;
+                case "gte": case "ge": case ">=": case "≥": return lhs >= rhs;
+                case "lt": case "<": return lhs < rhs;
+                case "lte": case "le": case "<=": case "≤": return lhs <= rhs;
+                case "eq": case "=": case "==": return lhs == rhs;
+                case "ne": case "neq": case "!=": case "≠": return lhs != rhs;
+                default: throw new InvalidOperationException("未知比较符 " + op);
+            }
+        }
+
+        internal static bool Presents(string op)
+        {
+            switch (op)
+            {
+                case "Say": case "ShowCG": case "PlayAudio": case "PlayStoryboard": case "Wait": case "PlayVideo":
+                case "HideCG": case "StopAudio": case "StopStoryboard": case "StopVideo":
+                    return true;
+                default: return false;
+            }
+        }
+
+        internal static List<string> Check(StoryProject p)
+        {
+            var errors = new List<string>();
+            if (p?.nodes == null || p.variables == null || p.assets == null || p.boards == null)
+            {
+                errors.Add("缺少项目、节点、变量、资产或分镜列表");
+                return errors;
+            }
+            var nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
+            var media = new Dictionary<string, Media>(StringComparer.Ordinal);
+            var variables = new HashSet<string>(StringComparer.Ordinal);
+            var boards = new HashSet<string>(StringComparer.Ordinal);
+            var steps = new HashSet<string>(StringComparer.Ordinal);
+            bool Unique(string id, string label, HashSet<string> ids)
+            {
+                if (!Empty(id) && ids.Add(id)) return true;
+                errors.Add(label + " ID 为空或重复 " + id);
+                return false;
+            }
+            void CheckAsset(string label, string assetId, string kind)
+            {
+                if (Empty(assetId) || !media.TryGetValue(assetId, out var asset))
+                    errors.Add(label + " 缺少资产 " + assetId);
+                else if (!string.Equals(asset.kind, kind, StringComparison.OrdinalIgnoreCase))
+                    errors.Add(label + " 资产类型应为 " + kind);
+            }
+            void CheckAudio(string label, string lane, string policy, string wait)
+            {
+                if (lane != "SFX" && lane != "Music" && lane != "UI")
+                    errors.Add(label + " 声音通道无效 " + lane);
+                if (policy != "Queue" && policy != "Preempt")
+                    errors.Add(label + " 播放策略无效 " + policy);
+                if (wait != "Accepted" && wait != "Started" && wait != "Ended")
+                    errors.Add(label + " 等待方式无效 " + wait);
+            }
+            void CheckVar(string label, string id)
+            {
+                if (!variables.Contains(id)) errors.Add(label + " 缺少变量 " + id);
+            }
+            void CheckCondition(string label, Test test)
+            {
+                CheckVar(label, test?.var);
+                try { Compare(0, test?.op, 0); }
+                catch (InvalidOperationException e) { errors.Add(label + " " + e.Message); }
+            }
+
+            if (Empty(p.projectId)) errors.Add("缺少项目 ID");
+            if (p.revisionId < 0) errors.Add("内部版本 ID 应为非负整数");
+            var mediaIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var a in p.assets)
+            {
+                if (!Unique(a?.id, "资产", mediaIds)) continue;
+                media.Add(a.id, a);
+                if (a.frameCount < 0 || a.sourceFps < 0 || !Finite(a.sourceFps))
+                    errors.Add(a.id + " 视频帧数或帧率无效");
+                if (Empty(a.path) || a.path.Contains(":") || a.path.Contains("\\") ||
+                    Array.Exists(a.path.Split('/'), part => part == "." || part == ".." || Empty(part)))
+                    errors.Add(a.id + " 应使用工作区内的相对路径");
+            }
+            foreach (var v in p.variables)
+            {
+                if (!Unique(v?.id, "变量", variables)) continue;
+                if (v.min > v.max || v.@default < v.min || v.@default > v.max)
+                    errors.Add(v.id + " 变量上下限或初值无效");
+                if (v.type != "int" || v.scope != "run") errors.Add(v.id + " 当前只支持本局整数变量");
+            }
+            foreach (var b in p.boards)
+            {
+                if (!Unique(b?.id, "分镜", boards)) continue;
+                if (b.durationMs <= 0) errors.Add(b.id + " 分镜时长应大于零");
+                if (b.clips == null) { errors.Add(b.id + " 缺少片段列表"); continue; }
+                FilmTime.Validate(b, errors);
+                var clipIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var clip in b.clips)
+                {
+                    if (!Unique(clip?.id, b.id + " 片段", clipIds)) continue;
+                    string label = b.id + " / " + clip.id;
+                    if (clip.startMs < 0 || clip.durationMs < 0 || (long)clip.startMs + clip.durationMs > b.durationMs)
+                        errors.Add(label + " 时间超出分镜范围");
+                    switch (clip.op)
+                    {
+                        case "ShowCG":
+                            CheckAsset(label, clip.assetId, "image");
+                            if (!Finite(clip.from) || !Finite(clip.to) || clip.from < 0 || clip.from > 1 || clip.to < 0 || clip.to > 1)
+                                errors.Add(label + " 透明度应在 0 到 1 之间");
+                            break;
+                        case "PlayAudio":
+                            CheckAsset(label, clip.assetId, "audio");
+                            CheckAudio(label, clip.lane, clip.policy, clip.wait);
+                            break;
+                        case "PlayVideo": CheckAsset(label, clip.assetId, "video"); break;
+                        default: errors.Add(label + " 未知片段 " + clip.op); break;
+                    }
+                }
+            }
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var n in p.nodes)
+            {
+                if (!Unique(n?.id, "节点", ids)) continue;
+                nodes.Add(n.id, n);
+                if (!Finite(n.x) || !Finite(n.y)) errors.Add(n.id + " 节点坐标无效");
+            }
+            if (Empty(p.entry) || !nodes.TryGetValue(p.entry, out var entry) || entry.type != "Entry")
+                errors.Add("请指定有效的入口节点");
+            CheckParents(nodes, errors);
+
+            foreach (var n in nodes.Values)
+            {
+                if (n.options == null || n.steps == null) { errors.Add(n.id + " 缺少步骤或选项列表"); continue; }
+                foreach (var edge in StoryGraph.Edges(n))
+                    if (Empty(edge.Target) || !nodes.TryGetValue(edge.Target, out var target) || target.type == "Subgraph")
+                        errors.Add(n.id + " / " + edge.Port + " 未连接到有效的剧情节点");
+                switch (n.type)
+                {
+                    case "Entry": case "End": case "Jump": case "Subgraph": break;
+                    case "If": CheckCondition(n.id, n.test); break;
+                    case "Choice":
+                    {
+                        var optionIds = new HashSet<string>(StringComparer.Ordinal);
+                        bool alwaysAvailable = false;
+                        if (n.options.Count == 0) errors.Add(n.id + " 缺少选项");
+                        foreach (var item in n.options)
+                        {
+                            if (!Unique(item?.id, n.id + " 选项", optionIds)) continue;
+                            string label = n.id + " / " + item.id;
+                            if (Empty(item.text) && Empty(item.textId)) errors.Add(label + " 选项文本为空");
+                            if (Empty(item.condition?.var)) alwaysAvailable = true;
+                            else CheckCondition(label, item.condition);
+                            if (item.effects == null) { errors.Add(label + " 缺少效果列表"); continue; }
+                            foreach (var effect in item.effects)
+                            {
+                                if (effect == null || (effect.op != "Add" && effect.op != "Set"))
+                                    errors.Add(label + " 未知变量操作");
+                                else CheckVar(label, effect.var);
+                            }
+                        }
+                        if (!alwaysAvailable && Empty(n.fallback)) errors.Add(n.id + " 所有选项均有条件，需连接保底出口");
+                        break;
+                    }
+                    case "Block":
+                        try { _ = new StoryGraph.CommandLayout(n); }
+                        catch (ArgumentException ex) { errors.Add(n.id + " " + ex.Message); }
+                        foreach (var step in n.steps)
+                        {
+                            if (!Unique(step?.id, n.id + " 步骤", steps)) continue;
+                            string label = n.id + " / " + step.id;
+                            if (step.background && step.op != "PlayStoryboard" && step.op != "PlayVideo")
+                                errors.Add(label + " 此指令不支持后台播放");
+                            switch (step.op)
+                            {
+                                case "Group": case "HideCG": case "StopStoryboard": case "StopVideo": break;
+                                case "StopAudio":
+                                    if (step.lane != "All" && step.lane != "SFX" && step.lane != "Music" && step.lane != "UI")
+                                        errors.Add(label + " 声音通道无效 " + step.lane);
+                                    break;
+                                case "Say":
+                                    if (Empty(step.text) && Empty(step.textId)) errors.Add(label + " 台词为空");
+                                    break;
+                                case "Add": case "Set": CheckVar(label, step.var); break;
+                                case "DialogVisibility":
+                                    if (step.value != 0 && step.value != 1) errors.Add(label + " 对话框可见性应为 0 或 1");
+                                    break;
+                                case "Wait": if (step.durationMs < 0) errors.Add(label + " 等待时长不能为负"); break;
+                                case "ShowCG": CheckAsset(label, step.assetId, "image"); break;
+                                case "PlayVideo": CheckAsset(label, step.assetId, "video"); break;
+                                case "PlayAudio":
+                                    CheckAsset(label, step.assetId, "audio");
+                                    CheckAudio(label, step.lane, step.policy, step.wait);
+                                    break;
+                                case "PlayStoryboard":
+                                    if (!boards.Contains(step.boardId)) errors.Add(label + " 找不到分镜 " + step.boardId);
+                                    break;
+                                default: errors.Add(label + " 未知步骤 " + step.op); break;
+                            }
+                        }
+                        break;
+                    default: errors.Add(n.id + " 未知节点 " + n.type); break;
+                }
+            }
+            if (errors.Count == 0) CheckProgress(nodes, errors);
+            return errors;
+        }
+
+        static void CheckParents(Dictionary<string, Node> nodes, List<string> errors)
+        {
+            var done = new HashSet<string>();
+            var path = new HashSet<string>();
+            foreach (var n in nodes.Values)
+            {
+                var cursor = n;
+                path.Clear();
+                while (!Empty(cursor.parent) && !done.Contains(cursor.id))
+                {
+                    if (!path.Add(cursor.id))
+                    {
+                        errors.Add(n.id + " 子图包含自身");
+                        break;
+                    }
+                    if (!nodes.TryGetValue(cursor.parent, out cursor) || cursor.type != "Subgraph")
+                    {
+                        errors.Add(n.id + " 父节点必须是有效子图");
+                        break;
+                    }
+                }
+                done.UnionWith(path);
+            }
+        }
+
+        // Propagating from all pausing and terminal instructions detects closed
+        // instantaneous loops without recursive DFS on thousands of author nodes.
+        static void CheckProgress(Dictionary<string, Node> nodes, List<string> errors)
+        {
+            var incoming = new Dictionary<string, List<string>>();
+            var reachable = new HashSet<string>();
+            var pending = new Queue<string>();
+            foreach (var n in nodes.Values)
+            {
+                bool pauses = n.type == "Choice" || n.type == "End" ||
+                              (n.type == "Block" && n.steps.Exists(s => s.op == "Say" ||
+                                 (s.op == "Wait" && s.durationMs > 0) ||
+                                 (s.op == "PlayAudio" && s.wait == "Ended") ||
+                                 (!s.background && (s.op == "PlayStoryboard" || s.op == "PlayVideo"))));
+                if (pauses && reachable.Add(n.id)) pending.Enqueue(n.id);
+                foreach (var edge in StoryGraph.Edges(n))
+                {
+                    if (!incoming.TryGetValue(edge.Target, out var prev))
+                        incoming.Add(edge.Target, prev = new List<string>());
+                    prev.Add(n.id);
+                }
+            }
+            while (pending.Count > 0)
+            {
+                if (!incoming.TryGetValue(pending.Dequeue(), out var prev)) continue;
+                foreach (var from in prev)
+                    if (reachable.Add(from)) pending.Enqueue(from);
+            }
+            foreach (var n in nodes.Values)
+                if (n.type != "Subgraph" && !reachable.Contains(n.id))
+                    errors.Add(n.id + " 无法到达可展示步骤或结局，请检查即时循环");
+        }
+    }
+}

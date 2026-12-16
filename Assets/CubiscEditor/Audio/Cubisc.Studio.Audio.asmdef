@@ -1,0 +1,7 @@
+{
+    "name": "Cubisc.Studio.Audio",
+    "rootNamespace": "Cubisc.Studio.Audio",
+    "references": ["Cubisc.Audio", "UniTask", "AK.Wwise.Unity.API"],
+    "includePlatforms": ["Editor", "WindowsStandalone64"],
+    "defineConstraints": ["!UNITY_SERVER"]
+}

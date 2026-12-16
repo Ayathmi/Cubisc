@@ -1,0 +1,200 @@
+指定游戏启动后执行的第一段剧情。|Set the starting point of the story.
+按顺序播放对白和演出指令。|Run dialogue and stage directions in order.
+列出玩家可以点击的选项。|Offer the player a choice of actions.
+按变量值自动分成两条路线。|Route the story using a variable.
+直接转到另一段剧情。|Go straight to a different part of the story.
+为当前路线设置结局并停止播放。|Finish this route with closing text.
+把同层节点收纳到一个可进入的子图。|Collect related nodes inside a nested graph.
+一个项目只有一个主入口。拖动右侧出口连到第一段，按 F5 检查起点。入口不需要输入。|Each project has one main entry. Connect its output to the first block and press F5. No incoming connection is required.
+在指令列表中添加对白或变量变更。执行完最后一项才沿出口继续，播放图标可从单条指令预览。|Add dialogue and variables to the command list. The next node runs after all steps finish. Use a step's play button to start there.
+为每个选项设置显示条件和去向。只有选择后才写入效果。所有选项都可能隐藏时，请连接保底出口。|Set a visibility condition and a destination for each choice. Effects apply only after selection. Add a fallback if every option can be hidden.
+选择变量、比较方式和阈值。成立时走上方出口，未成立时走下方出口。这里不会弹出选择框。|Choose a variable, comparison and threshold. The upper port runs on true and the lower on false. This branch needs no player input.
+连接出口到目标，不保存返回点。用于汇合路线或回到先前选择。循环中至少经过一次可等待的交互。|Connect the output directly to a destination. A jump has no return point. Include a dialogue or choice in a loop so the player can pause.
+填写结束文字，分别连接每条路线的末端。到达后停止执行，即使画布上还有后续节点。|Enter closing text and connect the final step of a route. Execution ends here, regardless of other nodes on the canvas.
+框选同层节点，按 Ctrl+G 封装。在属性中保存为资产，从资产库插入实例。双击进入，Esc 返回。|Select nodes on the same level and press Ctrl+G. Save the subgraph as an asset in Properties. Insert instances from Assets. Double-click to enter, Esc to return.
+项目主页|Home
+打开项目|Open project
+导入交接包|Import package
+导入 ZIP|Import ZIP
+工作区|Workspace
+界面语言|Language
+节点模板|Node templates
+工作区项目|Workspace projects
+按项目名称搜索|Search by project name
+新建项目|New project
+新建剧情项目|New story project
+输入项目名称|Project name
+项目名称|Project name
+最后修改|Last modified
+无项目|No projects
+没有匹配的项目|No matching projects
+示例路线|Example route
+取消|Cancel
+创建案例副本|Use template
+故事开始|Start
+第一幕|Act one
+从这里写下第一句对白。|Write the first line of dialogue here.
+结局|Ending
+完|The end
+模板|Template
+已保存到工作区|Saved to workspace
+保存中…|Saving…
+确定|Confirm
+项目名称不能为空|Enter a project name
+请选择项目目录中的 project.json|Choose project.json inside the project folder
+已导入副本，原项目未更改|Imported a copy. The original is unchanged.
+已导出 |Exported 
+缺少位图 |Missing bitmap 
+已保存|Saved
+入口|Entry
+段落|Block
+选择分支|Choice
+条件分支|Condition
+跳转|Jump
+返回|Return
+子图|Subgraph
+未连接|Not connected
+继续|Continue
+条件成立|True
+否则|False
+保底出口|Fallback
+项目设置|Project settings
+项目标题|Project title
+内容版本|Version label
+项目 ID|Project ID
+应用|Apply
+请填写标题，版本标签最多 72 个字符|Enter a title and a version label of up to 72 characters.
+保存|Save
+已保存到当前工作区|Saved to workspace
+校验|Validate
+导出|Export
+从此处|From here
+预览|Preview
+剧情|Story
+资产|Assets
+变量|Variables
+分镜|Boards
+声音|Audio
+输入 |Input 
+输入|Input
+输出 |Output 
+主图|Main graph
+添加节点|Add node
+属性|Properties
+封装为子图|Create subgraph
+画布操作|Canvas controls
+Tab 或双击空白区域    添加节点|Tab or double-click the canvas to add a node
+左键拖动节点    /    拖空白框选|Drag nodes with the left button. Drag empty space to select.
+Ctrl 或 Shift 点选    多选    /    Ctrl + G    封装|Ctrl / Shift click to select multiple nodes. Ctrl+G to group.
+双击子图    进入    /    Esc    返回上层|Double-click a subgraph to enter. Esc to go up a level.
+拖动任意端口到空白处    创建并连接节点|Drop a port on empty space to create and connect a node.
+右击添加节点    /    右键或 Ctrl + 左键拖动切线|Right-click to add. Right drag or Ctrl + left drag to cut.
+中键拖动平移    /    滚轮缩放    /    F 全览|Middle drag to pan. Scroll to zoom. F to fit.
+Ctrl + D 复制    /    Ctrl + Z、Y 撤销、重做|Ctrl+D to duplicate. Ctrl+Z / Ctrl+Y to undo / redo.
+F5 预览    /    Esc 退出    /    Ctrl + S 保存|F5 to preview. Esc to exit. Ctrl+S to save.
+缺失文件 |Missing file 
+校验通过    ·    |Valid    ·    
+ 个节点，| nodes, 
+ 份素材| assets
+校验发现 {errors.Count} 个问题|Validation found {errors.Count} issues
+请在同一画布上选择两个或更多节点|Select two or more nodes at the same level
+请选择一个普通剧情节点|Select a regular story node
+ 副本| copy
+保留主入口和已封装的子图，请先解包再编辑内部节点|The main entry and subgraphs are protected. Unpack a subgraph to edit its nodes.
+移除所选节点|Remove selected nodes
+将移除 {selected.Count} 个节点以及相关的连线。可以使用撤销恢复。|Remove {selected.Count} nodes and their connections? This can be undone.
+从此节点预览|Preview from here
+重命名|Rename
+节点名称|Node name
+进入子图|Open subgraph
+解包|Unpack
+复制节点|Duplicate node
+删除节点|Delete node
+新对白|New dialogue
+选项 |Option 
+资产库|Library
+剧情变量|Story variables
+分镜库|Sequences
+声音设置|Audio settings
+剧情大纲|Outline
+变量名为空或重复|Variable name is empty or in use
+新建变量|New variable
+例如 信任度|e.g. Trust
+最小值|Min
+初始值|Initial
+最大值|Max
+需要整数|Enter an integer
+列表为空，请先在左侧创建对应内容|Create an item in the sidebar first.
+断开连接|Disconnect
+目标节点|Target node
+显示条件|Visible if
+比较变量|Variable
+始终显示|Always visible
+选择变量|Select variable
+条件变量|Condition variable
+比较方式|Comparison
+上移|Up
+节点信息|Node information
+封装选择    Ctrl + G|Create subgraph    Ctrl+G
+定位入口|Locate input
+输出|Output
+出口    /    结束|Output    /    End
+指令列表|Command list
+结局文字|Ending text
+选项文字|Option text
+去向|Go to
+变更变量|Change variable
+赋值|Set
+选择后修改变量|Change variable on choice
+修改变量|Edit variable
+添加选项|Add option
+新选项|New option
+角色名，留空为旁白|Speaker, blank for narration
+输入台词|Dialogue text
+对话框|Dialogue
+隐藏|Hide
+显示|Show
+时长（毫秒）|Wait time (ms)
+选择分镜|Select sequence
+编辑时间轴|Edit timeline
+通道|Channel
+声音通道|Audio channel
+调度|Dispatch
+排队|Queue
+抢占|Preempt
+等待|Wait
+等待方式|Wait until
+添加步骤|Add step
+粘贴多行|Paste lines
+逐行粘贴对白|Paste dialogue
+每行一句。可使用「角色名：对白」格式。|One line each. Use Speaker: dialogue to assign a speaker.
+对白 / 旁白|Dialogue / narration
+变量增减|Add to variable
+设置变量|Set variable
+显示 CG|Show CG
+播放分镜|Play sequence
+播放声音|Play audio
+播放视频|Play video
+对话框显隐|Dialogue visibility
+选择资产|Select asset
+插入步骤|Insert step
+已删除变量|Deleted variable
+未配置条件|Set a condition
+暂无指令|No commands
+搜索节点或台词|Search nodes or text
+节点列表|Nodes
+分支路线|Routes
+删除|Delete
+没有引用|No references
+确定要删除吗？|Are you sure you want to delete it?
+可用 Ctrl+Z 撤销。删除后请修复断开的引用。|Ctrl+Z to undo. Repair broken references after deletion.
+封装连续步骤|Group consecutive steps
+封装指令|Group steps
+组合指令|New command
+指令名称|Command name
+选中的步骤顺序执行。先解包已有组合再重新封装。|Steps run in order. Unpack existing groups before regrouping.
+封装|Group
+中文|Chinese
+双击进入|Double-click to enter
+重命名变量|Rename variable
+编辑器|Editor

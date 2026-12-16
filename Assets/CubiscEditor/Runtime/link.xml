@@ -1,0 +1,5 @@
+<linker>
+  <!-- Wwise 2026.1's option parser constructs internal DTOs through Json.NET reflection.
+       With those constructors stripped, even an existing Init.bnk resolves to a null path. -->
+  <assembly fullname="AK.Wwise.Unity.Settings.Runtime" preserve="all" />
+</linker>

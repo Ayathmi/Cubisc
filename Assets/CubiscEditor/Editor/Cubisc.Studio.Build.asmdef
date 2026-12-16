@@ -1,0 +1,1 @@
+{"name":"Cubisc.Studio.Build","references":["HybridCLR.Editor","Cubisc.Studio"],"includePlatforms":["Editor"]}

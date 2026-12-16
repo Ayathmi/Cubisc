@@ -1,0 +1,6 @@
+{
+  "name": "Cubisc.Studio",
+  "rootNamespace": "Cubisc.Studio",
+  "references": ["UnityEngine.UI","Unity.Localization","Cubisc.Motion","Unity.InputSystem","UniTask","Cubisc.Story","Cubisc.Transfer","Cubisc.Framework","Cubisc.Audio","Cubisc.Studio.Audio"],
+  "includePlatforms": ["Editor","WindowsStandalone64"]
+}
