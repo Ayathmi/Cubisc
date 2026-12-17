@@ -23,7 +23,7 @@ namespace Cubisc.Studio
             {
                 case "Block":
                     var say=node.steps.FirstOrDefault(s=>s.op=="Say");
-                    if(say!=null)return (string.IsNullOrEmpty(say.speaker)?"":say.speaker+" · ")+say.text;
+                    if(say!=null)return (string.IsNullOrEmpty(say.speaker)?"":say.speaker+" · ")+SpeechCaption(say.text);
                     if(node.steps.Count==0)return T("暂无指令");
                     var s=node.steps[0];
                     if(s.op=="SetScene")return ImageCaption(s.assetId,L("清除背景","Clear background"));
@@ -33,7 +33,7 @@ namespace Cubisc.Studio
                 case "If":return Condition(node.test);
                 case "Subgraph":return inputs.TryGetValue(node.id,out var ins)?
                     L($"双击进入    ·    {ins.Count} 入    {ports[node.id].Count} 出",$"Open    ·    {ins.Count} in    {ports[node.id].Count} out"):T("双击进入");
-                case "End":return node.text;
+                case "End":return SpeechCaption(node.text);
                 default:return "→  "+Title(N(node.next));
             }
         }

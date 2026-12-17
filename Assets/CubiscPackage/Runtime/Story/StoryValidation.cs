@@ -111,6 +111,13 @@ namespace Cubisc.Story
                     if (Empty(actor.name) || !names.Add(actor.name)) errors.Add(item + " 角色名为空或重复");
                     CheckAsset(item, actor.assetId, "image");
                     if (actor.height < 10 || actor.height > 150) errors.Add(item + " 高度应为 10% 到 150%");
+                    if (actor.offsetY < -1080 || actor.offsetY > 1080)
+                        errors.Add(item + " 立绘 Y 偏移应在 -1080 到 1080 之间");
+                    if (!CastMotion.IsPreset(actor.enter) || !CastMotion.IsPreset(actor.exit))
+                        errors.Add(item + " 立绘动效无效");
+                    if (actor.enterMs < 0 || actor.enterMs > CastMotion.MaxMs ||
+                        actor.exitMs < 0 || actor.exitMs > CastMotion.MaxMs)
+                        errors.Add(item + " 立绘动效时长应在 0 到 60000 毫秒之间");
                     if (actor.state != "Active" && actor.state != "Inactive" && actor.state != "Hidden")
                         errors.Add(item + " 状态无效");
                 }
@@ -325,6 +332,14 @@ namespace Cubisc.Story
                                         errors.Add(label + $" 背景淡入淡出时长应为默认或 0 到 {SceneFade.MaxMs} 毫秒");
                                     break;
                                 case "SetCast": CheckCast(label, step); break;
+                                case "AnimatePortrait":
+                                    if (Empty(step.actorName)) errors.Add(label + " 缺少动画目标角色");
+                                    if (!CastMotion.IsAction(step.animation)) errors.Add(label + " 立绘动画预设无效");
+                                    if (step.durationMs < 0 || step.durationMs > CastMotion.MaxMs)
+                                        errors.Add(label + " 立绘动效时长应在 0 到 60000 毫秒之间");
+                                    if (step.animation == "Flip") OptionalImage(label, step.assetId);
+                                    else if (!Empty(step.assetId)) errors.Add(label + " 只有翻转支持更换立绘");
+                                    break;
                                 case "ShowCG": CheckAsset(label, step.assetId, "image"); break;
                                 case "PlayVideo": CheckAsset(label, step.assetId, "video"); break;
                                 case "PlayAudio":

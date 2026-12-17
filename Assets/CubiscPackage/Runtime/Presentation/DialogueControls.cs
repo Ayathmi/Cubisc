@@ -77,10 +77,21 @@ namespace Cubisc.Presentation
             }
         }
 
+        static Sprite rounded;
         Button ButtonAt(RectTransform t, Action click)
         {
             var b=t.gameObject.AddComponent<Button>();
-            b.targetGraphic=Fill(t,Tile);
+            var face=Fill(t,Tile);
+            if (!rounded)
+            {
+                var mask=Resources.Load<Texture2D>("CubiscRounded");
+                if (mask) rounded=Sprite.Create(mask,new Rect(0,0,mask.width,mask.height),
+                    Vector2.one*.5f,100,0,SpriteMeshType.FullRect,Vector4.one*15);
+            }
+            face.sprite=rounded;
+            face.type=Image.Type.Sliced;
+            face.pixelsPerUnitMultiplier=1.6f;
+            b.targetGraphic=face;
             b.navigation=new Navigation {mode=Navigation.Mode.None};
             var colors=b.colors;
             colors.highlightedColor=new Color(1.3f,1.3f,1.3f);
@@ -173,8 +184,16 @@ namespace Cubisc.Presentation
             scroll.content=list;
             scroll.horizontal=false;
             scroll.scrollSensitivity=60*u;
+            ScrollFeather.Attach(scroll,new Color32(32,32,32,255));
             scroll.movementType=ScrollRect.MovementType.Clamped;
             return list;
+        }
+
+        public void OpenRichHelp(Action<RectTransform,float,float> populate)
+        {
+            var list = Panel(L("富文本语法","Rich text syntax"), out float width);
+            list.sizeDelta = new Vector2(width,540);
+            populate(list,12,5);
         }
 
         public void OpenLog()
@@ -190,13 +209,17 @@ namespace Cubisc.Presentation
                 var line=session.Log[i];
                 var row=Rect(list,"Line."+i,0,y,width,91*u);
                 ButtonAt(row,()=>{session.Jump(index);Close();restored();});
-                string speaker=string.IsNullOrWhiteSpace(line.Speaker)?L("旁白","Narrator"):line.Speaker;
-                Label(Rect(row,"Speaker",22*u,8*u,width-44*u,34*u),font,
-                    (line.IsChoice?"◇  ":"")+speaker,18*u,Accent,true).fontStyle=FontStyle.Bold;
-                var body=Label(Rect(row,"Body",22*u,43*u,width-44*u,40*u),font,line.Text,21*u,Ink,true);
+                bool hasSpeaker=!string.IsNullOrWhiteSpace(line.Speaker);
+                string marker=line.IsChoice?"◇  ":"";
+                if(hasSpeaker)
+                    Label(Rect(row,"Speaker",22*u,8*u,width-44*u,34*u),font,
+                        marker+line.Speaker,18*u,Accent,true).fontStyle=FontStyle.Bold;
+                float top=(hasSpeaker?43:15)*u;
+                var body=DialogueTypeface.Body(Rect(row,"Body",22*u,top,width-44*u,40*u),font,
+                    hasSpeaker?line.Text:marker+line.Text,21*u,Ink);
                 float height=Mathf.Max(34*u,body.preferredHeight+6*u);
                 body.rectTransform.sizeDelta=new Vector2(width-44*u,height);
-                row.sizeDelta=new Vector2(width,height+58*u);
+                row.sizeDelta=new Vector2(width,height+top+15*u);
                 y+=row.sizeDelta.y+7*u;
             }
             list.sizeDelta=new Vector2(width,y);
@@ -230,7 +253,7 @@ namespace Cubisc.Presentation
                 string kind=entry.Quick?L("快速存档","Quick save"):L("手动存档","Manual");
                 Label(Rect(row,"Time",22*u,6*u,width-44*u,31*u),font,
                     kind+"     "+entry.SavedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),17*u,Accent,true);
-                Label(Rect(row,"Label",22*u,38*u,width-44*u,33*u),font,title,20*u,Ink,true);
+                DialogueTypeface.Body(Rect(row,"Label",22*u,38*u,width-44*u,33*u),font,title,20*u,Ink);
                 y+=89*u;
             }
             list.sizeDelta=new Vector2(width,y);

@@ -17,6 +17,7 @@ namespace Cubisc.Studio
         readonly Dictionary<string, Texture2D> imageCache = new Dictionary<string, Texture2D>();
         readonly Dictionary<string, Texture2D> thumbnails = new Dictionary<string, Texture2D>();
         int mediaPage;
+        bool mediaCollapsed,subgraphsCollapsed;
         string mediaQuery = "";
 
         string AssetPath(string assetId)
@@ -218,6 +219,7 @@ namespace Cubisc.Studio
                     ReleaseImages();
                 }
                 filter = "";
+                mediaCollapsed = false;
                 mediaPage = 0;
                 onSelected?.Invoke(replace ?? item);
                 Commit();
@@ -316,21 +318,34 @@ namespace Cubisc.Studio
                 a.id.IndexOf(filter ?? "", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             int pages = Math.Max(1, (media.Count + AssetPageSize - 1) / AssetPageSize);
             mediaPage = Mathf.Clamp(mediaPage, 0, pages - 1);
-            float y=DrawSubgraphAssets(list,width,34);
-            if(y>34)Label(list,L("子图资产","Subgraphs"),14,0,width,28,13,Muted,true);
-            if(media.Count==0 && y==34)
+            float y=0;
+            void Header(string id,string title,int count,int total,bool folded,Action toggle)
             {
-                EmptyPanel(list,54,"photo",string.IsNullOrWhiteSpace(filter)?L("无资产","No assets"):L("没有匹配的资产","No matching assets"));
+                var header=Btn(list,"",12,y,width,32,()=>{
+                    toggle();Clear(list);DrawAssetRows(list,scrollContent,width);
+                },null,Panel);
+                header.name="Assets."+id;
+                var arrow=Box(header,9,9,14,14,Muted,"next");
+                arrow.pivot=new Vector2(.5f,.5f);
+                arrow.anchoredPosition=new Vector2(16,-16);
+                if(!folded)arrow.localEulerAngles=new Vector3(0,0,-90);
+                Label(header,title,32,0,width-114,32,13,White,true);
+                Label(header,count==total?count.ToString():count+" / "+total,width-87,0,77,32,13,Muted,false,TextAnchor.MiddleRight);
+                y+=39;
+            }
+            var subgraphs=P.subgraphs.Where(a=>string.IsNullOrEmpty(filter)||
+                a.name.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0||
+                a.id.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0).ToList();
+            Header("Subgraphs",L("子图资产","Subgraphs"),subgraphs.Count,P.subgraphs.Count,subgraphsCollapsed,()=>subgraphsCollapsed=!subgraphsCollapsed);
+            if(!subgraphsCollapsed)y=DrawSubgraphAssets(list,width,y,subgraphs);
+            Header("Media",L("媒体","Media"),media.Count,P.assets.Count,mediaCollapsed,()=>mediaCollapsed=!mediaCollapsed);
+            if(!mediaCollapsed&&media.Count==0&&subgraphs.Count==0)
+            {
+                EmptyPanel(list,y+20,"photo",string.IsNullOrWhiteSpace(filter)?L("无资产","No assets"):L("没有匹配的资产","No matching assets"));
                 y+=156;
             }
-            else if(media.Count>0)
-            {
-                float heading=y==34?0:y;
-                Label(list,L("媒体","Media")+"    "+media.Count,14,heading,width,28,13,Muted,true);
-                y=heading+34;
-            }
             var queue = new List<(RectTransform, Media)>();
-            foreach (var item in media.Skip(mediaPage * AssetPageSize).Take(AssetPageSize))
+            foreach (var item in media.Skip(mediaPage * AssetPageSize).Take(mediaCollapsed?0:AssetPageSize))
             {
                 var card = Box(list, 12, y, width, 110, Tile, "rounded");
                 bool exists = File.Exists(store.Resolve(folder, item.path));
@@ -355,7 +370,7 @@ namespace Cubisc.Studio
                     Btn(card, L("试听", "Play"), width - 64, 30, 56, 26, () => Audition(item).Forget(), null, Panel, White, 12);
                 y += 118;
             }
-            if (pages > 1)
+            if (!mediaCollapsed && pages > 1)
             {
                 Btn(list, "", 12, y, 38, 32, () => { mediaPage = Mathf.Max(0, mediaPage - 1); LeftPanel(); }, "back");
                 Label(list, (mediaPage + 1) + " / " + pages, 60, y, width - 96, 32, 14, Muted, false, TextAnchor.MiddleCenter);
@@ -370,7 +385,7 @@ namespace Cubisc.Studio
         void VolumePanel(RectTransform list)
         {
             float width = list.sizeDelta.x - 24;
-            Label(list, L("混音  /  预览音量", "Mix  /  Preview volume"), 14, 2, width, 33, 15, White, true);
+            Label(list, L("混音", "Mix"), 14, 2, width, 33, 15, White, true);
             string[] lanes = { "SFX", "Music", "UI" };
             string[] labels = { L("音效", "Effects"), L("音乐", "Music"), L("界面", "Interface") };
             var counters = new Text[3];

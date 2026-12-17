@@ -11,6 +11,79 @@ namespace Cubisc.Studio
 {
     public sealed partial class StudioApp
     {
+        static string ActionCaption(string key) => key switch
+        {
+            "Fall" => L("摇晃倒地", "Stagger and fall"),
+            "Stand" => L("站起", "Stand up"),
+            "Jump" => L("蹦跳", "Jump"),
+            "LeanLeft" => L("向左倾斜", "Lean left"),
+            "LeanRight" => L("向右倾斜", "Lean right"),
+            "Restore" => L("恢复直立", "Straighten"),
+            "Flip" => L("翻转", "Flip"),
+            _ => L("选择动画", "Choose action")
+        };
+
+        IEnumerable<Step> AnimationRows(Node block, Step command)
+        {
+            // List local matches first, then cast settings from other routes.
+            var local = block.steps.TakeWhile(s => s != command).LastOrDefault(s => s.op == "SetCast");
+            if (local != null) yield return local;
+            foreach (var node in P.nodes)
+                foreach (var row in node.steps)
+                    if (row.op == "SetCast" && row != local) yield return row;
+        }
+
+        IEnumerable<string> AnimationTargets(Node block, Step command) =>
+            AnimationRows(block, command).SelectMany(s => s.cast)
+                .Where(p => p.state != "Hidden" && !string.IsNullOrWhiteSpace(p.name))
+                .Select(p => p.name).Distinct(StringComparer.Ordinal);
+
+        float AnimationSettings(Node block, Step s, RectTransform list, float x, float y, float w)
+        {
+            Label(list, L("角色", "Actor"), x, y, 80, 36, 14, Muted);
+            var target = Btn(list, string.IsNullOrWhiteSpace(s.actorName) ? L("选择角色", "Select actor") : s.actorName,
+                x + 86, y, w - 86, 36, () =>
+                {
+                    var names = AnimationTargets(block, s).ToArray();
+                    if (names.Length == 0)
+                    {
+                        Notify(L("请先在「排列立绘」中添加角色。", "Add a character under Arrange portraits first."));
+                        return;
+                    }
+                    Pick(L("动画角色", "Target portrait"), names, key => s.actorName = key);
+                });
+            target.name = "Action.Actor";
+            BindTip(target, L("动画角色", "Target portrait"), L("按角色名匹配。当前路线中不在场或隐藏的角色会跳过此动作。",
+                "Matched by name. Hidden or absent portraits skip the action on this route."), "cmdSetCast");
+            y += 42;
+            Label(list, L("动作预设", "Preset"), x, y, 80, 36, 14, Muted);
+            var preset = Btn(list, ActionCaption(s.animation), x + 86, y, w - 86, 36, () =>
+                Pick(L("动作预设", "Preset"), new[] { "Jump", "Fall", "Stand", "LeanLeft", "LeanRight", "Restore", "Flip" },
+                    key =>
+                    {
+                        if (s.durationMs == CastMotion.ActionDuration(s.animation)) s.durationMs = CastMotion.ActionDuration(key);
+                        s.animation = key;
+                        if (key != "Flip") s.assetId = "";
+                    }, ActionCaption));
+            preset.name = "Action.Preset";
+            BindTip(preset, StepName(s.op), StepHelp(s.op), StepIcon(s.op));
+            y += 42;
+            Label(list, L("时长   ms", "Time   ms"), x, y, 80, 34, 14, Muted);
+            BoundedInput(list, "Action.Duration", s.durationMs, 0, CastMotion.MaxMs, x + 86, y, w - 86, ms => s.durationMs = ms);
+            y += 40;
+            if (s.animation == "Flip")
+            {
+                ImageSlot(list, x, y, w, L("翻转后立绘", "Image after flip"), s.assetId, id => s.assetId = id,
+                    "Action.Swap", L("镜像当前立绘", "Mirror current portrait"), L("仅镜像", "Mirror only"));
+                y += 72;
+            }
+            var preview = Btn(list, L("预览动画", "Preview action"), x, y, w, 36, () => StageSample(block, s), "play");
+            preview.name = "Action.Preview";
+            BindTip(preview, L("预览动画", "Preview action"), L("展示单个动作。若当前段落没有该角色，借用其他段落里的同名立绘。实际路线以剧情预览为准。",
+                "Preview one action using matching artwork from this or another block. Use story preview to check the actual route."), "play");
+            return y + 43;
+        }
+
         void PickPortraitFocus(Node node, Step line)
         {
             // Other routes may enter this block with a different cast.
@@ -71,8 +144,46 @@ namespace Cubisc.Studio
             return next;
         }
 
+        static string MotionName(string key, bool entering) => key switch
+        {
+            "None" => L("无动画", "None"),
+            "Fade" => entering ? L("淡入", "Fade in") : L("淡出", "Fade out"),
+            "Left" => entering ? L("从左滑入", "From left") : L("向左滑出", "To left"),
+            "Right" => entering ? L("从右滑入", "From right") : L("向右滑出", "To right"),
+            "Up" => entering ? L("从上滑入", "From top") : L("向上滑出", "To top"),
+            "Down" => entering ? L("从下滑入", "From bottom") : L("向下滑出", "To bottom"),
+            _ => L("未知动效", "Unknown")
+        };
+
+        void PortraitAnimation(RectTransform row, Portrait actor, bool entering, float y, float width)
+        {
+            string key = entering ? "Portrait.Enter" : "Portrait.Exit";
+            string mode = entering ? actor.enter : actor.exit;
+            string label = entering ? L("入场", "Enter") : L("退场", "Exit");
+            string hint = entering
+                ? L("首次出现或重新显示时播放。相同角色名可更换表情，不会再次入场。",
+                    "Played when a name first appears or returns. Keep the name to change expressions without replaying.")
+                : L("下次移除、隐藏或清空该角色时，沿用此处的退场设置。",
+                    "Used when this portrait is later removed, hidden or cleared.");
+            Label(row, label, 10, y, 48, 34, 14, Muted);
+            string Caption(string value) => MotionName(value, entering);
+            var select = Btn(row, Caption(mode), 60, y, mode == "None" ? width - 66 : width - 172, 34,
+                () => Pick(entering ? L("入场动画", "Entrance") : L("退场动画", "Exit animation"),
+                    new[] { "None", "Fade", "Left", "Right", "Up", "Down" },
+                    v => { if (entering) actor.enter = v; else actor.exit = v; }, Caption), size:13);
+            select.name = key;
+            BindTip(select, label, hint, "cmdSetCast");
+            if (mode == "None") return;
+            var duration = BoundedInput(row, key + "Ms", entering ? actor.enterMs : actor.exitMs,
+                0, CastMotion.MaxMs, width - 106, y, 72, v => { if (entering) actor.enterMs = v; else actor.exitMs = v; });
+            Label(row, "ms", width - 29, y, 27, 34, 13, Muted);
+            BindTip(duration.GetComponent<RectTransform>(), label,
+                L("时长为 0 到 60000 毫秒。0 表示立即完成。", "Duration in milliseconds, 0 to 60000. Use 0 for an instant change."), "play");
+        }
+
         float CastSettings(Node n, Step s, RectTransform list, float x, float y, float w)
         {
+            const float rowHeight = 258;
             var cast = s.cast;
             Label(list, L("跟随说话人", "Follow speaker"), x, y, w - 102, 34, 14, Muted);
             var follow = Btn(list, s.followSpeaker ? L("开启", "On") : L("关闭", "Off"), x + w - 96, y, 96, 34,
@@ -95,7 +206,7 @@ namespace Cubisc.Studio
                     var media = ImageAsset(id);
                     cast.Add(new Portrait { name = NextPortraitName(s, AssetShortName(media)), assetId = id });
                     // Keep the newest character near the bottom of the inspector.
-                    float offset = castTop + 14 + cast.Count * 139 - inspectorContent.parent.GetComponent<RectTransform>().rect.height;
+                    float offset = castTop + 14 + cast.Count * rowHeight - inspectorContent.parent.GetComponent<RectTransform>().rect.height;
                     commandOffset = Mathf.Max(0, offset);
                 }), "add");
             add.name = "Cast.Add";
@@ -115,7 +226,10 @@ namespace Cubisc.Studio
                         s.spacing = earlier.spacing;
                         s.followSpeaker = earlier.followSpeaker;
                         foreach (var a in earlier.cast)
-                            cast.Add(new Portrait { name = a.name, assetId = a.assetId, state = a.state, height = a.height });
+                            cast.Add(new Portrait {
+                                name = a.name, assetId = a.assetId, state = a.state, height = a.height,
+                                offsetY = a.offsetY, enter = a.enter, enterMs = a.enterMs, exit = a.exit, exitMs = a.exitMs
+                            });
                         Commit();
                     }, "copy");
                     y += 41;
@@ -128,9 +242,9 @@ namespace Cubisc.Studio
             {
                 int index = i;
                 var actor = cast[i];
-                var r = Box(list, x, y, w, 132, "2B2B2B", "rounded");
+                var r = Box(list, x, y, w, rowHeight - 8, "2B2B2B", "rounded");
                 r.name = "Portrait." + i;
-                y += 139;
+                y += rowHeight;
                 var name = Edit(r, actor.name, 6, 6, w - 122, 34, null, L("角色名", "Name"));
                 name.name = "Portrait.Name";
                 name.onEndEdit.AddListener(text =>
@@ -153,7 +267,7 @@ namespace Cubisc.Studio
                     int to = index + delta;
                     cast.RemoveAt(index);
                     cast.Insert(to, actor);
-                    commandOffset = Mathf.Max(0, inspectorContent.anchoredPosition.y + delta * 139);
+                    commandOffset = Mathf.Max(0, inspectorContent.anchoredPosition.y + delta * rowHeight);
                     Commit();
                 }
                 if (index > 0)
@@ -178,6 +292,15 @@ namespace Cubisc.Studio
                     "Active is full brightness. Inactive dims and lowers the portrait. Hidden removes it from the row."), "cmdSetCast");
                 Label(r, L("高度  %", "Height  %"), 94, 90, w - 183, 34, 13, Muted);
                 BoundedInput(r, "Portrait.Height", actor.height, 10, 150, w - 83, 90, 77, value => actor.height = value);
+                var yLabel = Label(r, L("Y 偏移   px", "Y offset   px"), 10, 130, w - 108, 34, 14, Muted);
+                var yInput = BoundedInput(r, "Portrait.OffsetY", actor.offsetY, -1080, 1080, w - 83, 130, 77,
+                    value => actor.offsetY = value);
+                string offsetHint = L("以 1080 高度为基准，正值上移，负值下移。非活动状态的下沉会叠加在偏移上。",
+                    "Relative to a 1080-high stage. Positive moves up and negative moves down. The inactive drop is applied afterwards.");
+                BindTip(yLabel.rectTransform, yLabel.text, offsetHint, "cmdSetCast");
+                BindTip(yInput.GetComponent<RectTransform>(), yLabel.text, offsetHint, "cmdSetCast");
+                PortraitAnimation(r, actor, true, 170, w);
+                PortraitAnimation(r, actor, false, 210, w);
             }
             LoadThumbs(list, queue, 79, 79).Forget();
             return y + 3;

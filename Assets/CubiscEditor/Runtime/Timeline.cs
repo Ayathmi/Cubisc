@@ -28,7 +28,7 @@ namespace Cubisc.Studio
             public float width,height,divider,zoom=1,rulerWidth,trackScroll,binScroll;
             public double clock;
             public bool playing,redraw,dragging;
-            public FilmMonitor monitor;
+            public Cubisc.Presentation.StoryboardView monitor;
             public RectTransform screen,toolRow,ruler,playhead,tracks,tab,stage,bin,prop,inspector,menu,header;
             public Text fpsLabel,placeholder;
             public Text readout,display;
@@ -58,7 +58,7 @@ namespace Cubisc.Studio
             Btn(list,L("新建分镜","New sequence"),10,0,240,40,()=>Ask(L("分镜名称","Sequence name"),"",name=>{
                 var b=new Board{id=ID(),durationMs=5000};SetBoardName(b,name);P.boards.Add(b);Commit();Timeline(b);
             }),"add",Tile);
-            if(P.boards.Count==0)Label(list,L("无分镜","No sequences"),10,68,240,36,14,Muted,false,TextAnchor.MiddleCenter);
+            if(P.boards.Count==0)EmptyPanel(list,68,"movie",L("无分镜","No sequences"));
             int i=0;
             foreach(var b in P.boards)
             {
@@ -131,7 +131,7 @@ namespace Cubisc.Studio
             d.placeholder=Label(d.stage,L("无片段","No clips"),0,sh*.5f-20,sw,40,16,Muted,false,TextAnchor.MiddleCenter);
             d.placeholder.enabled=d.board.clips.Count==0;
             BindStage(d);
-            d.monitor=new FilmMonitor(this,d.board,d.stage);
+            d.monitor=CreateMonitor(d.board,d.stage);
             d.display=Label(center,"",16,h-48,middle/2-115,35,14,FilmCyan,true);
             d.toolRow=RectAt(center,"Transport",middle/2-99,h-51,198,44);
             Transport();

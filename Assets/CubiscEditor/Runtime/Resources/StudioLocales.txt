@@ -18,7 +18,8 @@
 导入 ZIP|Import ZIP
 工作区|Workspace
 界面语言|Language
-节点模板|Node templates
+教学案例|Tutorials
+查看节点的基本教学，快速上手Cubisc|Learn the basics of each node and get started with Cubisc.
 工作区项目|Workspace projects
 按项目名称搜索|Search by project name
 新建项目|New project
@@ -63,7 +64,6 @@
 内容版本|Version label
 项目 ID|Project ID
 应用|Apply
-请填写标题，版本标签最多 72 个字符|Enter a title and a version label of up to 72 characters.
 保存|Save
 已保存到当前工作区|Saved to workspace
 校验|Validate
@@ -90,7 +90,6 @@ Ctrl 或 Shift 点选    多选    /    Ctrl + G    封装|Ctrl / Shift click to
 拖动任意端口到空白处    创建并连接节点|Drop a port on empty space to create and connect a node.
 右击添加节点    /    右键或 Ctrl + 左键拖动切线|Right-click to add. Right drag or Ctrl + left drag to cut.
 中键拖动平移    /    滚轮缩放    /    F 全览|Middle drag to pan. Scroll to zoom. F to fit.
-Ctrl + D 复制    /    Ctrl + Z、Y 撤销、重做|Ctrl+D to duplicate. Ctrl+Z / Ctrl+Y to undo / redo.
 F5 预览    /    Esc 退出    /    Ctrl + S 保存|F5 to preview. Esc to exit. Ctrl+S to save.
 缺失文件 |Missing file 
 校验通过    ·    |Valid    ·    

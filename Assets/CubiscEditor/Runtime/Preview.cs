@@ -37,7 +37,7 @@ namespace Cubisc.Studio
         RawImage backdrop, film;
         Text cueReadout, previewSoundStatus;
         Board activeBoard;
-        FilmMonitor storyMonitor;
+        StoryboardView storyMonitor;
         VideoPlayer player;
         CancellationTokenSource session;
         CancellationTokenSource boardSound;
@@ -97,6 +97,7 @@ namespace Cubisc.Studio
         void StepPreview(bool playing)
         {
             if (preview == null || preview.Options.Count != 0 || renderFrame == Time.frameCount || transport?.IsOpen == true) return;
+            if (!playing && dialogue?.FinishTyping()==true) return;
             if(!playing)reading.SetMode(ReadMode.Manual);
             if (preview.Ended) { Dismiss(); return; }
             if (pendingVoice) sound.Stop(preview.Step.lane);
@@ -113,7 +114,7 @@ namespace Cubisc.Studio
             RenderPreview(false);
         }
 
-        void RenderPreview(bool restore)
+        void RenderPreview(bool restore, int visible = 0)
         {
             // These commands take effect before the next interaction, in authored order.
             int count = 0;
@@ -214,12 +215,14 @@ namespace Cubisc.Studio
             }
             if (!restore && !failed && step?.op != "PlayAudio")
             {
-                string label = preview.FormatText(nodeLabel) + (step?.op == "Say" ? "  ·  " + preview.SpeechText : "");
+                string label = preview.FormatText(nodeLabel) + (step?.op == "Say" ? "  ·  " + SpeechCaption(preview.SpeechText) : "");
                 if (rehearsal.variables.Count != 0)
                     label = preview.ValueText(rehearsal.variables[0].id) + "   " + label;
                 checkpoints.Add(new RehearsalPoint { name = label, snapshot = preview.Snapshot(), simulated = simulated });
                 if (checkpoints.Count > 64) checkpoints.RemoveAt(0);
             }
+            if (visible > 0) dialogue.ResumeText(visible);
+            if (step?.op=="PlayStoryboard" || failed) dialogue.FinishTyping();
             reading.Record();
             PreviewSidebar();
             PreviewBar();
@@ -236,8 +239,7 @@ namespace Cubisc.Studio
         {
             if (!texture) { layer.enabled = false; return; }
             var size = previewStage.sizeDelta;
-            float fit = Mathf.Min(size.x / texture.width, size.y / texture.height);
-            var extent = new Vector2(texture.width, texture.height) * fit;
+            var extent = StageFraming.Extent(layer,texture,size,layer==backdrop);
             layer.rectTransform.sizeDelta = extent;
             layer.rectTransform.anchoredPosition = new Vector2((size.x - extent.x) / 2, (extent.y - size.y) / 2);
             layer.texture = texture;
@@ -258,8 +260,7 @@ namespace Cubisc.Studio
         void Speak(string speaker, string text, string color)
             => dialogue.Speak(speaker,text,()=>Guard(Advance));
 
-        void SpeakCurrentLine() => Speak(string.IsNullOrEmpty(preview.SpeechSpeaker) ? L("旁白","Narrator")
-            : preview.SpeechSpeaker, preview.SpeechText, Cyan);
+        void SpeakCurrentLine() => Speak(preview.SpeechSpeaker, preview.SpeechText, Cyan);
 
         void PresentOptions() => dialogue.Options(preview,(id,visit)=>Guard(()=>ChoosePreview(id,visit)));
 
@@ -332,6 +333,8 @@ namespace Cubisc.Studio
             transport=new DialogueControls(popup,font,reading,English,AfterRewind,CoverPreview,
                 message=>Notify(message,true));
             transport.DrawBar(28,y+24,408,38);
+            var help=Btn(popup,"?",444,y+24,38,38,()=>transport.OpenRichHelp(RichExamples),size:18);
+            help.name="Preview.RichHelp";
             if (cueLength > 0)
             {
                 var gestures = track.gameObject.AddComponent<Gesture>();
@@ -353,7 +356,7 @@ namespace Cubisc.Studio
                 });
             }
             cueReadout = Label(popup, preview.Ended ? L("预览结束","Preview ended") :
-                preview.Options.Count > 0 ? L("选择一个选项继续","Select an option to continue") : L("单击画面或按空格继续","Click the stage or press Space to continue"), 458, y + 24, W - (cueLength > 0 ? 1090 : 966), 38, 14, Muted);
+                preview.Options.Count > 0 ? L("选择一个选项继续","Select an option to continue") : L("单击画面或按空格继续","Click the stage or press Space to continue"), 497, y + 24, W - (cueLength > 0 ? 1130 : 1005), 38, 14, Muted);
             if (preview.Options.Count == 0)
                 Btn(popup, preview.Ended ? L("结束预览","End preview") : preview.Step?.op == "Say" ? L("继续","Continue") : L("跳过","Skip"),
                     W - 490, y + 24, 162, 38, Advance, "next", Accent, White);
@@ -432,7 +435,7 @@ namespace Cubisc.Studio
             boardSource=step;
             boardSound=new CancellationTokenSource();
             boardLayer=RectAt(previewStage,"Storyboard",0,0,previewStage.sizeDelta.x,previewStage.sizeDelta.y);
-            storyMonitor=new FilmMonitor(this,activeBoard,boardLayer);
+            storyMonitor=CreateMonitor(activeBoard,boardLayer);
             lastBoardTime=at;
             RestartBoardAudio(activeBoard,at,boardSound.Token);
             EvalBoard(at);
@@ -470,7 +473,7 @@ namespace Cubisc.Studio
                 player = film.gameObject.AddComponent<VideoPlayer>();
                 player.playOnAwake = false;
                 player.renderMode = VideoRenderMode.APIOnly;
-                player.audioOutputMode = VideoAudioOutputMode.None;
+                player.audioOutputMode = VideoAudioOutputMode.Direct;
                 player.source = VideoSource.Url;
                 player.url = new Uri(path).AbsoluteUri;
                 filmStarted = false;
@@ -512,14 +515,15 @@ namespace Cubisc.Studio
         {
             if (W != lastPreviewW || H != lastPreviewH)
             {
-                RenderPreview(true);
+                RenderPreview(true,dialogue?.VisibleCharacters ?? 0);
                 return;
             }
             if (renderFrame == Time.frameCount || transport?.IsOpen == true) return;
             if (!frozen)
             {
                 dialogue?.TickScene(Time.unscaledDeltaTime);
-                var move = reading.Tick(Time.unscaledDeltaTime);
+                dialogue?.TickText(Time.unscaledDeltaTime, reading.Mode == ReadMode.FastForward);
+                var move = reading.Tick(Time.unscaledDeltaTime, dialogue?.CharacterCount ?? -1);
                 if (move == ReadAction.Restored) { AfterRewind(); return; }
                 if (move == ReadAction.Advance) { StepPreview(true); return; }
                 if (reading.Mode == ReadMode.Rewind) return;

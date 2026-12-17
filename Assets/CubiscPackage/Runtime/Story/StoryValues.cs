@@ -37,7 +37,11 @@ namespace Cubisc.Story
             try
             {
                 Apply(live, effect.op, effect);
-                if (Step?.op == "Say") Speak(Step);
+                if (Step?.op == "Say")
+                {
+                    Speak(Step);
+                    Portraits.SetFocus(Focus);
+                }
                 RefreshOptions();
                 return true;
             }

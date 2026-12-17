@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Cubisc.Story;
-using Newtonsoft.Json;
+using UnityEngine.InputSystem;
 using Node=Cubisc.Story.Node;
 
 namespace Cubisc.Studio
@@ -24,7 +24,11 @@ namespace Cubisc.Studio
                 (L("右键","RMB"),L("单击添加节点，拖动切断连线","Click to add a node, drag to cut links")),
                 (L("Ctrl+左键","Ctrl+LMB"),L("拖动切断连线","Drag to cut links")),
                 ("Ctrl+G",T("封装为子图")),("Ctrl+Shift+G",T("解包")),
-                ("Ctrl+D",T("复制节点")),("Delete",T("删除节点")),
+                ("Ctrl+C",L("复制选中节点及子图","Copy selected nodes and subgraphs")),
+                ("Ctrl+V",L("粘贴到当前画布","Paste on the current canvas")),
+                ("Ctrl+D / Ctrl+X",L("剪切选中节点及子图","Cut selected nodes and subgraphs")),
+                ("Ctrl+Shift+D",L("原地创建副本","Duplicate selection")),
+                ("Delete",T("删除节点")),
                 ("Ctrl+Z",L("撤销","Undo")),("Ctrl+Y",L("重做","Redo")),("Ctrl+S",T("保存")),
                 ("F",L("适应画布","Fit graph")),("F5",T("预览")),("Esc",L("返回上层或关闭预览","Leave subgraph or close preview"))
             });
@@ -47,9 +51,9 @@ namespace Cubisc.Studio
         void EnterGroup(string id){group=id??"";CancelCable();SelectOnly("");RefreshGraph();Fit();}
         void Locate(Node n)
         {
-            group=n.parent??"";SelectOnly(n.id);wiring=null;
-            zoom=Mathf.Clamp((WorkWidth-60)/890f,.78f,1f);
-            pan=new Vector2((WorkWidth-CW*zoom)*.5f-n.x*zoom,viewH*.4f-n.y*zoom);RefreshGraph();
+            group=n.parent??"";SelectOnly(n.id);CancelCable();RefreshGraph();
+            float z=Mathf.Clamp((WorkWidth-60)/890f,.78f,1f);
+            MoveCamera(new Vector2((WorkWidth-CW*z)*.5f-n.x*z,viewH*.4f-n.y*z),z);
         }
         void Pack()
         {
@@ -61,26 +65,51 @@ namespace Cubisc.Studio
             var n=Focused;if(n?.type!="Subgraph")return;
             StoryGraph.Ungroup(P,n.id);SelectOnly("");Commit();Fit();
         }
+        StoryGraph.GraphClipboard graphClipboard;
+        void CopySelection()
+        {
+            if(selected.Count==0)return;
+            graphClipboard=new StoryGraph.GraphClipboard(P,selected);
+            Notify(L($"已复制 {selected.Count} 个节点",$"Copied {selected.Count} nodes"));
+        }
+        void CutSelection()
+        {
+            if(selected.Count==0)return;
+            graphClipboard=new StoryGraph.GraphClipboard(P,selected,true);
+            CancelCable();SelectOnly("");Commit();
+            Notify(L($"已剪切 {graphClipboard.Count} 个节点",$"Cut {graphClipboard.Count} nodes"));
+        }
+        void PasteSelection()
+        {
+            if(graphClipboard==null){Notify(L("节点剪贴板为空","The node clipboard is empty"));return;}
+            var center=new Vector2(WorkWidth,viewH)*.5f;
+            if(Mouse.current!=null&&RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                viewport,Mouse.current.position.ReadValue(),null,out var mouse)
+                &&mouse.x>=0&&mouse.x<WorkWidth&&-mouse.y>=48&&-mouse.y<viewH-60)
+                center=new Vector2(mouse.x,-mouse.y);
+            PasteAt(graphClipboard,(center-pan)/zoom-new Vector2(CW/2,65));
+        }
         void Duplicate()
         {
-            var n=Focused;if(n==null||n.type=="Entry"){Notify(T("请选择一个普通剧情节点"));return;}
-            if(n.type=="Subgraph")
+            if(selected.Count==0)return;
+            var copy=new StoryGraph.GraphClipboard(P,selected);
+            PasteAt(copy,new Vector2(copy.X+40,copy.Y+170));
+        }
+        void PasteAt(StoryGraph.GraphClipboard copy,Vector2 point)
+        {
+            while(P.nodes.Any(n=>(n.parent??"")==group&&Math.Abs(n.x-point.x)<20&&Math.Abs(n.y-point.y)<20))
+                point+=new Vector2(40,36);
+            var roots=copy.Paste(P,group,point.x,point.y);
+            CancelCable();SelectOnly(roots[0].id);
+            foreach(var rootNode in roots)selected.Add(rootNode.id);
+            Commit();
+            int index=0;
+            foreach(var node in roots)if(cards.TryGetValue(node.id,out var card))TweenInCard(card,index++);
+            var corner=pan+point*zoom;
+            if(corner.x<0||corner.x+CW*zoom>WorkWidth||corner.y<50||corner.y>viewH-140)
             {
-                if(string.IsNullOrEmpty(n.prefabId))SaveAsSubgraphAsset(n,true);
-                else AddSubgraphInstance(P.subgraphs.First(a=>a.id==n.prefabId),new Vector2(n.x+40,n.y+196));
-                return;
+                MoveCamera(new Vector2(WorkWidth*.5f-CW*zoom/2,viewH*.4f)-point*zoom,zoom);
             }
-            var clone=JsonConvert.DeserializeObject<Node>(JsonConvert.SerializeObject(n));
-            var commandMap=clone.steps.ToDictionary(t=>t.id,t=>ID());
-            foreach(var s in clone.steps)
-            {
-                s.id=commandMap[s.id];s.textId="";
-                foreach(var rule in s.variants){rule.id=ID();rule.textId="";}
-                if(!string.IsNullOrEmpty(s.commandId))s.commandId=commandMap[s.commandId];
-            }
-            clone.id=ID();clone.x+=40;clone.y+=170;clone.title+=T(" 副本");clone.textId="";
-            foreach(var o in clone.options){o.id=ID();o.textId="";}
-            P.nodes.Add(clone);SelectOnly(clone.id);Commit();
         }
         void DeleteSelection()
         {
@@ -102,11 +131,17 @@ namespace Cubisc.Studio
             {
                 cmds.Add((T("进入子图"),()=>EnterGroup(n.id)));
                 cmds.Add((L("存为子图资产","Save as subgraph asset"),()=>SaveAsSubgraphAsset(n)));
-                if(!string.IsNullOrEmpty(n.prefabId))cmds.Add((L("新建实例","New instance"),Duplicate));
+                if(!string.IsNullOrEmpty(n.prefabId))cmds.Add((L("新建实例","New instance"),()=>NewInstance(n)));
                 cmds.Add((T("解包"),Ungroup));
+            }
+            cmds.Add((L("复制    Ctrl+C","Copy    Ctrl+C"),CopySelection));
+            if(graphClipboard!=null)cmds.Add((L("粘贴    Ctrl+V","Paste    Ctrl+V"),PasteSelection));
+            cmds.Add((L("创建副本    Ctrl+Shift+D","Duplicate    Ctrl+Shift+D"),Duplicate));
+            if(!selected.Contains(P.entry))
+            {
+                cmds.Add((L("剪切    Ctrl+D","Cut    Ctrl+D"),CutSelection));
                 cmds.Add((T("删除节点"),DeleteSelection));
             }
-            else if(n.id!=P.entry){cmds.Add((T("复制节点"),Duplicate));cmds.Add((T("删除节点"),DeleteSelection));}
             Menu(Title(n),cmds);
         }
         void AddNode(int index,Vector2? where,StoryEdge? source=null,string input=null)

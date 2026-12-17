@@ -8,9 +8,29 @@ using UnityEngine;
 
 namespace Cubisc.Editor
 {
+    // The Wwise tools can add these components when a scene is opened.
+    // Operate solely on the temporary build scene, never a game scene or its bank settings.
+    sealed class StudioSceneAudio : IProcessSceneWithReport
+    {
+        public int callbackOrder => 10000;
+        public void OnProcessScene(UnityEngine.SceneManagement.Scene scene, BuildReport report)
+        {
+            if (report == null || scene.path != StudioBuild.Scene) return;
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+                    if (behaviour && behaviour.GetType().Name is "AkInitializer" or "AkAudioListener")
+                        UnityEngine.Object.DestroyImmediate(behaviour);
+                foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+                    if (behaviour && behaviour.GetType().Name == "AkGameObj")
+                        UnityEngine.Object.DestroyImmediate(behaviour);
+            }
+        }
+    }
+
     public static class StudioBuild
     {
-        const string Scene = "Assets/CubiscEditor/Scenes/Main.unity";
+        internal const string Scene = "Assets/CubiscEditor/Scenes/Main.unity";
         [MenuItem("Cubisc/Build/Windows Studio")]
         public static void Windows()
         {
@@ -25,6 +45,10 @@ namespace Cubisc.Editor
                PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)!=ScriptingImplementation.IL2CPP)
                 throw new BuildFailedException("激活 Windows x64 / IL2CPP 后重试。");
             if(!File.Exists(Scene))throw new BuildFailedException("缺少 "+Scene);
+            var audioManager = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/AudioManager.asset").FirstOrDefault();
+            using var audio = audioManager ? new SerializedObject(audioManager) : null;
+            var disable = audio?.FindProperty("m_DisableAudio");
+            bool restoreAudio = disable?.boolValue == true;
             // Studio does not execute downloaded managed modules. Keep game build settings separate.
             if(HybridCLR.SettingsUtil.Enable && !Application.isBatchMode &&
                 !EditorUtility.DisplayDialog("构建剧情编辑器","本次使用普通 IL2CPP。请先归档对应游戏母包的裁剪程序集，HybridCLR 构建处理器会重建该目录。","已归档，继续","返回"))return;
@@ -38,6 +62,7 @@ namespace Cubisc.Editor
             int width=PlayerSettings.defaultScreenWidth,height=PlayerSettings.defaultScreenHeight;
             try
             {
+                if (restoreAudio) { disable.boolValue = false; audio.ApplyModifiedPropertiesWithoutUndo(); }
                 HybridCLR.SettingsUtil.Enable=false;
                 PlayerSettings.SetIcons(NamedBuildTarget.Standalone,Enumerable.Repeat(icon,iconCount).ToArray(),IconKind.Any);
                 PlayerSettings.bundleVersion=Studio.StudioApp.StudioVersion;
@@ -51,6 +76,7 @@ namespace Cubisc.Editor
             }
             finally
             {
+                if (restoreAudio) { audio.Update(); disable.boolValue = true; audio.ApplyModifiedPropertiesWithoutUndo(); }
                 PlayerSettings.defaultScreenWidth=width;PlayerSettings.defaultScreenHeight=height;
                 PlayerSettings.bundleVersion=gameVersion;
                 PlayerSettings.productName=product;PlayerSettings.resizableWindow=resizable;PlayerSettings.fullScreenMode=mode;

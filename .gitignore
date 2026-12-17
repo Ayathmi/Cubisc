@@ -120,3 +120,6 @@ InitTestScene*.unity*
 /*_Wwise*
 /Assets/Plugins
 /Assets/HybridCLR
+# Installed locally through the Unity TMP Essential Resources importer.
+/Assets/TextMesh Pro/
+/Assets/TextMesh Pro.meta

@@ -98,51 +98,108 @@ namespace Cubisc.Studio
             SetHeight(list, y + 10);
         }
 
+        enum SampleMotion { Still, Command, Enter, Exit }
+
         // Rehearse only the visual settings local to this block. Never run its commands.
         void StageSample(Node block, Step until = null)
         {
             string scene = "", previous = "";
-            Step cast = null;
+            Step cast = null, precedingCast = null;
+            string lastFocus = "";
             if (block?.type == "Block")
             {
                 foreach (var item in block.steps)
                 {
                     if (item.op == "SetScene") { previous = scene; scene = item.assetId; }
-                    if (item.op == "SetCast") cast = item;
+                    if (item.op == "SetCast")
+                    {
+                        precedingCast = cast;
+                        cast = item;
+                        if (item != until) lastFocus = "";
+                    }
+                    if (item.op == "Say")
+                    {
+                        var focus = string.IsNullOrWhiteSpace(item.focus)
+                            ? (cast?.followSpeaker == true ? item.speaker : "") : item.focus;
+                        lastFocus = cast?.cast?.Any(a => a.state != "Hidden" && a.name == focus) == true ? focus : "";
+                    }
                     if (item == until) break;
                 }
             }
+            bool actionPreview = until?.op == "AnimatePortrait";
+            if (actionPreview)
+            {
+                cast = AnimationRows(block, until).FirstOrDefault(row =>
+                    row.cast.Any(a => a.state != "Hidden" && a.name == until.actorName));
+                if (cast == null)
+                {
+                    Notify(L("找不到该角色的可见立绘。", "No visible portrait matches this character."), true);
+                    return;
+                }
+            }
             var names = cast?.cast?.Where(a => a.state != "Hidden").Select(a => a.name).ToList();
-            int selectedName = -1;
-            var panel = Dialog(L("外观预览", "Style preview"), 1200, 798);
+            bool showCast = names?.Count > 0;
+            bool clearing = !showCast && until?.op == "SetCast" && precedingCast?.cast?.Any(a => a.state != "Hidden") == true;
+            int selectedName = actionPreview ? names.IndexOf(until.actorName) : -1;
+            var panel = Dialog(actionPreview ? ActionCaption(until.animation) : L("外观预览", "Style preview"), 1200, 798);
             var stage = Box(panel, 24, 65, 1152, 648, "111111", null, true);
             var footer = RectAt(panel, "Stage controls", 24, 732, 1152, 42);
             int mode = until == null ? 1 : 0;
             int generation = 0;
-            async UniTask Animate(DialogueStage render, SceneFade fade, int stamp)
+            CastMotion visibleRow = null;
+            async UniTask Animate(DialogueStage render, int stamp)
             {
-                while (fade.Playing)
+                while (render.Playing)
                 {
                     await UniTask.NextFrame();
                     if (!stage || !stage.gameObject.activeInHierarchy || stamp != generation) return;
                     render.TickScene(Time.unscaledDeltaTime);
                 }
             }
-            void Draw(bool replay = false)
+            void Draw(SampleMotion replay = SampleMotion.Still)
             {
                 ++generation;
                 Clear(stage);
                 Clear(footer);
                 var render = new DialogueStage(stage, P.ui, LoadImage, font);
                 var focus = selectedName >= 0 ? names[selectedName] : "";
-                if (replay && until?.op == "SetScene")
+                CastMotion motion = null;
+                SceneFade fade = null;
+                Step displayed = cast;
+                if (replay == SampleMotion.Command && actionPreview)
                 {
-                    var fade = new SceneFade(previous);
-                    fade.Change(until, P.ui);
-                    render.DrawScene(scene, cast, focus, fade);
-                    Animate(render, fade, generation).Forget();
+                    motion = new CastMotion(cast);
+                    // A return preset needs a visible starting pose in the isolated demonstration.
+                    if (until.animation is "Stand" or "Restore")
+                        motion.Play(new Step { actorName = until.actorName, animation = until.animation == "Stand" ? "Fall" : "LeanLeft" });
+                    motion.Play(until);
                 }
-                else render.DrawScene(scene, cast, focus);
+                else if (replay == SampleMotion.Command && until?.op == "SetScene")
+                {
+                    fade = new SceneFade(previous);
+                    fade.Change(until, P.ui);
+                }
+                else if (replay == SampleMotion.Command && until?.op == "SetCast")
+                {
+                    motion = new CastMotion(precedingCast);
+                    motion.Change(cast, lastFocus);
+                }
+                else if (replay == SampleMotion.Enter)
+                {
+                    motion = new CastMotion();
+                    motion.Change(cast);
+                }
+                else if (replay == SampleMotion.Exit)
+                {
+                    motion = new CastMotion(cast);
+                    motion.Change(null, focus);
+                    displayed = null;
+                }
+                else motion = visibleRow;
+                motion ??= new CastMotion(displayed);
+                visibleRow = displayed == null ? null : motion;
+                render.DrawScene(scene, displayed, focus, fade, motion);
+                if (render.Playing) Animate(render, generation).Forget();
                 if (mode == 1)
                 {
                     render.Speak(focus.Length == 0 ? L("守塔人", "Keeper") : focus,
@@ -164,9 +221,22 @@ namespace Cubisc.Studio
                         () => { mode = index; Draw(); }, null, mode == i ? Accent : Tile);
                     button.name = "Sample.Mode." + index;
                 }
-                if (until?.op == "SetScene" && previous != scene)
-                    Btn(footer, L("重播过渡", "Replay fade"), 396, 0, 158, 42, () => Draw(true), "play").name = "Scene.Replay";
-                if (names?.Count > 0)
+                if (actionPreview)
+                    Btn(footer, L("重播动画", "Replay action"), 396, 0, 158, 42,
+                        () => Draw(SampleMotion.Command), "play").name = "Action.Replay";
+                else if (until?.op == "SetScene" && previous != scene)
+                    Btn(footer, L("重播过渡", "Replay fade"), 396, 0, 158, 42, () => Draw(SampleMotion.Command), "play").name = "Scene.Replay";
+                else if (showCast)
+                {
+                    Btn(footer, L("预览入场", "Play entry"), 396, 0, 127, 42,
+                        () => Draw(SampleMotion.Enter), "play").name = "Cast.Enter";
+                    Btn(footer, L("预览退场", "Play exit"), 531, 0, 127, 42,
+                        () => Draw(SampleMotion.Exit), "play").name = "Cast.Exit";
+                }
+                else if (clearing)
+                    Btn(footer, L("重播退场", "Replay exit"), 396, 0, 158, 42,
+                        () => Draw(SampleMotion.Command), "play").name = "Cast.Exit";
+                if (showCast)
                 {
                     Label(footer, L("突显预览", "Focus preview"), 683, 0, 116, 42, 14, Muted);
                     Btn(footer, "", 807, 0, 42, 42,
@@ -176,7 +246,7 @@ namespace Cubisc.Studio
                         () => { selectedName = selectedName + 1 >= names.Count ? -1 : selectedName + 1; Draw(); }, "next");
                 }
             }
-            Draw(true);
+            Draw(SampleMotion.Command);
         }
     }
 }

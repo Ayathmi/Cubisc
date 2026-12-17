@@ -70,7 +70,8 @@ namespace Cubisc.Transfer.Tests
                 {
                     new Step { id = "street", op = "SetScene", assetId = "image" },
                     new Step { id = "actors", op = "SetCast", spacing = -54, followSpeaker = false,
-                        cast = { new Portrait { name = "林", assetId = "image", height = 79, state = "Inactive" } } }
+                        cast = { new Portrait { name = "林", assetId = "image", height = 79, state = "Inactive",
+                            offsetY = -115, enter = "Left", enterMs = 420, exit = "Down", exitMs = 675 } } }
                 });
                 block.steps.Add(new Step { id = "show.dialog", op = "DialogVisibility", value = 1 });
                 string command = StoryGraph.PackCommand(block, 0, block.steps.Count, "站台对白");
@@ -92,7 +93,7 @@ namespace Cubisc.Transfer.Tests
                 using (var manifest = new StreamReader(archive.GetEntry("manifest.json").Open()))
                 {
                     string text = manifest.ReadToEnd();
-                    Require(text.Contains("\"minRuntime\":\"3.1.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
+                    Require(text.Contains("\"minRuntime\":\"3.3.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
                     using var locale = new StreamReader(archive.GetEntry("locales/zh-CN.json").Open());
                     string translations = locale.ReadToEnd();
                     Require(translations.Contains("variant.say.ask.discount") && translations.Contains(speech.variants[0].text),
@@ -123,6 +124,9 @@ namespace Cubisc.Transfer.Tests
                 Require(run.SceneAssetId == "image" && run.Cast.spacing == -54 && !run.Cast.followSpeaker && run.Focus == "林" &&
                     run.Cast.cast.Single().height == 79 && run.Cast.cast[0].state == "Inactive" && run.Cast.cast[0].assetId == "image",
                     "scene, cast and focus");
+                var portrait = run.Cast.cast.Single();
+                Require(portrait.offsetY == -115 && portrait.enter == "Left" && portrait.enterMs == 420 &&
+                    portrait.exit == "Down" && portrait.exitMs == 675, "portrait offset and motions");
                 Require(imported.subgraphs.Single().id==prefab.id && imported.nodes.Single(n=>n.id==group.id).prefabId==prefab.id,"linked subgraph");
                 Require(StoryGraph.Inputs(imported,group.id).SequenceEqual(new[]{"platform"}),"subgraph inlet");
                 Require(StoryGraph.Boundary(imported, group.id, true).Count() == 1, "boundary");

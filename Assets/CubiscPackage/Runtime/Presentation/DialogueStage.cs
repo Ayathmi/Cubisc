@@ -20,6 +20,9 @@ namespace Cubisc.Presentation
         SceneFade fade;
         RawImage incoming;
         RawImage[] outgoing;
+        CastMotion portraits;
+        List<(CastMotion.Item item, RawImage image, string asset)> moving;
+        public bool Playing => fade != null || portraits != null;
         float Width => Mathf.Max(1, parent.rect.width);
         float Height => Mathf.Max(1, parent.rect.height);
         float Unit => Mathf.Min(Width / 1920f, Height / 1080f);
@@ -95,14 +98,63 @@ namespace Cubisc.Presentation
             scroller.movementType = ScrollRect.MovementType.Clamped;
         }
 
-        public void DrawScene(StoryRunner run) => DrawScene(run.SceneAssetId, run.Cast, run.Focus, run.Scene);
+        public void DrawScene(StoryRunner run) => DrawScene(run.SceneAssetId, run.Cast, run.Focus, run.Scene, run.Portraits);
 
-        /// <summary>Advance only the background images, without rebuilding dialogue or portraits.</summary>
+        /// <summary>Advance background and portrait transitions without rebuilding any UI.</summary>
         public void TickScene(float deltaSeconds)
         {
-            if (fade == null) return;
-            fade.Tick(deltaSeconds);
-            ApplyFade();
+            if (fade != null)
+            {
+                fade.Tick(deltaSeconds);
+                ApplyFade();
+            }
+            if (portraits == null) return;
+            portraits.Tick(deltaSeconds);
+            float w = Width, h = Height;
+            // A completed departure can have left Items already. Keep its original
+            // binding until we paint the last frame, even when several actors leave.
+            for (int i = (moving?.Count ?? 0) - 1; i >= 0; --i)
+            {
+                var (item, image, asset) = moving[i];
+                if (image)
+                {
+                    if (item.ImageId != asset)
+                    {
+                        var texture = TextureFor(item.ImageId);
+                        if (texture)
+                        {
+                            image.texture = texture;
+                            float height = image.rectTransform.sizeDelta.y;
+                            image.rectTransform.sizeDelta = new Vector2(height * texture.width / texture.height, height);
+                        }
+                        moving[i] = (item, image, item.ImageId);
+                    }
+                    ApplyPose(item, image, w, h);
+                }
+                if (!item.Playing) moving.RemoveAt(i);
+            }
+            if (!portraits.Playing) portraits = null;
+        }
+
+        static void ApplyPose(CastMotion.Item item, RawImage image, float w, float h)
+        {
+            if (item.Exiting && !item.Playing)
+            {
+                image.enabled = false;
+                image.texture = null;
+                return;
+            }
+            var rect = image.rectTransform;
+            float drop = (1 - item.Activation) * .035f * h;
+            // As the artwork falls around the feet, raise the pivot so the body
+            // stays on the stage rather than rotating through the floor.
+            float fallen = Mathf.InverseLerp(13, 88, Mathf.Abs(item.Angle));
+            float floor = Mathf.Min(rect.sizeDelta.x * .5f, .32f * h) * fallen;
+            rect.anchoredPosition = new Vector2(item.X * w / 1920, (item.Y + item.Lift) * h / 1080 - drop + floor);
+            rect.localRotation = Quaternion.Euler(0, 0, item.Angle);
+            rect.localScale = new Vector3(item.ScaleX, 1, 1);
+            float tint = Mathf.Lerp(.56f, 1, item.Activation);
+            image.color = new Color(tint, tint, tint, item.Opacity);
         }
 
         void ApplyFade()
@@ -126,13 +178,19 @@ namespace Cubisc.Presentation
             if (!fade.Playing) fade = null;
         }
 
-        public void DrawScene(string sceneAssetId, Step cast, string focus, SceneFade transition = null)
+        public void DrawScene(string sceneAssetId, Step cast, string focus, SceneFade transition = null,
+                              CastMotion portraits = null)
         {
             fade = transition?.Playing == true ? transition : null;
+            moving?.Clear();
             incoming = null;
             outgoing = null;
             var background = TextureFor(sceneAssetId);
-            if (!background && fade == null && (cast?.cast == null || cast.cast.Count == 0)) return;
+            portraits ??= new CastMotion(cast);
+            portraits.SetFocus(focus);
+            this.portraits = portraits.Playing ? portraits : null;
+            var actors = portraits.Items;
+            if (!background && fade == null && actors.Count == 0) return;
             float w = Width, h = Height;
             var scene = RectAt(parent, "Scene", 0, 0, w, h);
             scene.gameObject.AddComponent<RectMask2D>();
@@ -141,9 +199,7 @@ namespace Cubisc.Presentation
                 if (!texture) return null;
                 // Crop the longer dimension about the centre; never squash a backdrop.
                 var image = Paint(RectAt(scene, name, 0, 0, w, h), texture, Color.black);
-                float ratio = (w / h) / ((float)texture.width / texture.height);
-                float u = Mathf.Min(1, ratio), v = Mathf.Min(1, 1 / ratio);
-                image.uvRect = new Rect((1 - u) * .5f, (1 - v) * .5f, u, v);
+                StageFraming.Extent(image, texture, new Vector2(w,h), true);
                 return image;
             }
             if (fade?.SourceCount > 0)
@@ -154,44 +210,66 @@ namespace Cubisc.Presentation
             }
             incoming = Cover(background, "Background");
             ApplyFade();
-            if (cast?.cast == null || cast.cast.Count == 0) return;
-
-            var visible = new List<(Portrait actor, Texture2D image)>(cast.cast.Count);
+            if (actors.Count == 0) return;
             bool solo = false;
-            foreach (var actor in cast.cast)
-            {
-                if (actor == null || actor.state == "Hidden") continue;
-                var texture = TextureFor(actor.assetId);
-                if (!texture) continue;
-                visible.Add((actor, texture));
-                if (!string.IsNullOrEmpty(focus) && actor.name == focus) solo = true;
-            }
-            int n = visible.Count;
-            if (n == 0) return;
+            if (!string.IsNullOrWhiteSpace(focus))
+                for (int i = 0; i < actors.Count; ++i)
+                    if (!actors[i].Exiting && actors[i].Actor.name == focus) { solo = true; break; }
 
-            // Visible actors share the available width. Negative spacing increases
-            // overlap. Keep the centre points in order even for very crowded rows.
-            float pitch = n == 1 ? 0 : Mathf.Clamp(w / n + cast.spacing * (w / 1920f),
-                .05f * w / n, .94f * w / (n - 1));
+            // Departures retain the previous row's focus. New dialogue only
+            // changes the tint and baseline of the current cast.
             for (int layer = 0; layer < 2; ++layer)
             {
-                for (int i = 0; i < n; ++i)
+                for (int i = 0; i < actors.Count; ++i)
                 {
-                    var (actor, texture) = visible[i];
-                    bool lit = solo ? actor.name == focus : actor.state != "Inactive";
+                    var item = actors[i];
+                    var actor = item.Actor;
+                    bool lit = item.Exiting ? item.ExitLit : solo ? actor.name == focus : actor.state != "Inactive";
                     if (lit != (layer == 1)) continue;
+                    var texture = TextureFor(item.ImageId);
+                    if (!texture) continue;
                     float height = h * actor.height / 100f;
                     float width = height * texture.width / texture.height;
                     var rect = RectAt(scene, "Portrait." + actor.name, 0, 0, width, height);
                     rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, 0);
-                    rect.anchoredPosition = new Vector2((i - (n - 1) * .5f) * pitch, lit ? 0 : -.035f * h);
                     var image = Paint(rect, texture, Color.white);
-                    if (!lit) image.color = new Color(.56f, .56f, .56f, 1);
+                    ApplyPose(item, image, w, h);
+                    if (item.Playing)
+                    {
+                        moving ??= new List<(CastMotion.Item, RawImage, string)>();
+                        moving.Add((item, image, item.ImageId));
+                    }
                 }
             }
         }
 
-        public void Speak(string speaker, string text, Action advance)
+        TMPro.TextMeshProUGUI speech;
+        float printed;
+        public int CharacterCount { get; private set; }
+        public bool Typing => speech && speech.maxVisibleCharacters < CharacterCount;
+        public int VisibleCharacters => speech ? speech.maxVisibleCharacters : 0;
+        public void ResumeText(int visible)
+        {
+            if (!speech) return;
+            printed = Mathf.Clamp(visible, 0, CharacterCount);
+            speech.maxVisibleCharacters = (int)printed;
+        }
+        public void TickText(float seconds, bool skip)
+        {
+            if (!Typing) return;
+            if (skip) { FinishTyping(); return; }
+            printed += Mathf.Max(0, seconds) * 36;
+            speech.maxVisibleCharacters = Mathf.Min((int)printed, CharacterCount);
+        }
+
+        public bool FinishTyping()
+        {
+            if (!Typing) return false;
+            speech.maxVisibleCharacters = CharacterCount;
+            return true;
+        }
+
+        public void Speak(string speaker, string text, Action advance, int visible = 0)
         {
             float w = Width, h = Height, u = Unit;
             int size = Mathf.Max(11, Mathf.RoundToInt(skin.fontSize * u));
@@ -210,7 +288,7 @@ namespace Cubisc.Presentation
 
             float y = pad;
             Color accent = Ink(skin.speakerColor);
-            if (!string.IsNullOrEmpty(speaker))
+            if (!string.IsNullOrWhiteSpace(speaker))
             {
                 int nameSize = Mathf.Max(10, Mathf.RoundToInt(size * .88f));
                 float heading = Mathf.Min(nameSize * 1.6f, height * .39f);
@@ -226,9 +304,14 @@ namespace Cubisc.Presentation
             float bodyWidth = width - 2 * side, bodyHeight = height - y - pad;
             var lines = RectAt(box, "Lines", side, y, bodyWidth, bodyHeight);
             var content = RectAt(lines, "Speech", 0, 0, bodyWidth, bodyHeight);
-            var line = Label(content, text, size, Ink(skin.textColor), TextAnchor.UpperLeft);
-            line.lineSpacing = 1.15f;
-            content.sizeDelta = new Vector2(bodyWidth, Mathf.Max(bodyHeight, line.preferredHeight + 4));
+            speech = DialogueTypeface.Body(content, font, text, size, Ink(skin.textColor));
+            content.sizeDelta = new Vector2(bodyWidth, Mathf.Max(bodyHeight, speech.preferredHeight + 4));
+            // TMP resolves rich tags and Unicode code points before the visibility limit.
+            // Layout is fixed to the whole sentence to prevent wrapping as it prints.
+            speech.ForceMeshUpdate(true);
+            CharacterCount = speech.textInfo.characterCount;
+            printed = advance == null ? CharacterCount : Mathf.Clamp(visible, 0, CharacterCount);
+            speech.maxVisibleCharacters = (int)printed;
             Scroll(lines, content, size * 2);
             if (!texture && advance != null)
             {

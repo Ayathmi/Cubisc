@@ -11,21 +11,24 @@ namespace Cubisc.Studio
 {
     public sealed partial class StudioApp
     {
-        static readonly string[] Ops={"Say","DialogVisibility","SetScene","SetCast","ShowCG","HideCG","PlayStoryboard","StopStoryboard",
+        static readonly string[] Ops={"Say","DialogVisibility","SetScene","SetCast","AnimatePortrait","ShowCG","HideCG","PlayStoryboard","StopStoryboard",
             "PlayVideo","StopVideo","PlayAudio","StopAudio","Set","Add","Wait"};
         static string StepName(string op)=>op switch {
             "Group"=>L("指令组","Group"),"HideCG"=>L("隐藏 CG","Hide CG"),
             "SetScene"=>L("设置背景","Set background"),"SetCast"=>L("排列立绘","Arrange portraits"),
+            "AnimatePortrait"=>L("立绘动画","Animate portrait"),
             "StopStoryboard"=>L("中断分镜","Stop sequence"),"StopVideo"=>L("中断视频","Stop video"),
             "StopAudio"=>L("中断声音","Stop audio"),
             _=>T(op switch{"Say"=>"对白 / 旁白","Add"=>"变量增减","Set"=>"设置变量","ShowCG"=>"显示 CG",
                 "PlayStoryboard"=>"播放分镜","PlayAudio"=>"播放声音","PlayVideo"=>"播放视频",
                 "Wait"=>"等待","DialogVisibility"=>"对话框显隐",_=>op})};
-        static string StepIcon(string op)=>Array.IndexOf(Ops,op)>=0?"cmd"+op:"folderOpen";
+        static string StepIcon(string op)=>op=="AnimatePortrait"?"curve":Array.IndexOf(Ops,op)>=0?"cmd"+op:"folderOpen";
         static string StepHelp(string op)=>op switch {
-            "Say"=>L("说话人留空表示旁白。可用 {变量名}、按选项或变量匹配变体，也可单独指定突显角色。","Leave the speaker empty for narration. Use {name} to show a variable. Match variants by choice or variable, and override portrait focus per line."),
+            "AnimatePortrait"=>L("按角色名播放动作。蹦跳自动落地，倾斜和倒地会保留，翻转可在中途换图。与后续对白同时播放，若需等待可添加等待指令。",
+                "Animate a visible portrait by name. Jumps land automatically. Leans and falls hold their pose. Flips can swap images. Insert a Wait to delay the next line."),
+            "Say"=>L("说话人留空时只显示正文。可用 {变量名}、按选项或变量匹配变体，也可单独指定突显角色。","Leave the speaker blank to show only the dialogue text. Use {name} to show a variable. Match variants by choice or variable, and override portrait focus per line."),
             "SetScene"=>L("选择场景底图，显示在立绘和 CG 后方。直到下一条设置背景指令才会更换。选择清除可移除底图。","Set the backdrop behind portraits and CG. It persists until another background command changes or clears it."),
-            "SetCast"=>L("按列表顺序从左到右排列角色。间距可为负数。开启跟随后，发言者突显，其余角色变暗并下沉。空列表会清除立绘。","Place portraits from left to right. Negative spacing brings them closer. Follow the speaker to dim and lower others. An empty list clears the cast."),
+            "SetCast"=>L("角色从左到右排列，可调整间距与各自的 Y 偏移。新角色入场，同名角色留在场上，隐藏或移除时按原设置退场。空列表会让全员退场。","Arrange portraits from left to right and set individual Y offsets. New names enter, matching names stay, and hidden or removed names use their previous exits. An empty list dismisses everyone."),
             "Add"=>L("整数和浮点数可加减，结果限制在变量上下限内。字符串会在末尾追加文字。","Add or subtract numbers within their limits, or append text to a string."),
             "Set"=>L("设置整数、浮点数或字符串的当前值。后续分支和对白使用新值。","Set an integer, float or string. Later dialogue and branches use the new value."),
             "ShowCG"=>L("从资产库选择静态画面。它会保留在对白背后，直到被替换或隐藏。","Choose an image to stay behind dialogue until replaced or hidden."),
@@ -53,6 +56,12 @@ namespace Cubisc.Studio
                     var s=new Step{id=ID(),op=op,durationMs=op=="Wait"?1000:0};
                     if(op=="Set"||op=="Add")s.var=NewVar;
                     if(op=="Say")s.text=T("新对白");
+                    if(op=="AnimatePortrait")
+                    {
+                        s.animation="Jump";
+                        s.durationMs=CastMotion.ActionDuration(s.animation);
+                        s.actorName=AnimationTargets(node,s).FirstOrDefault()??"";
+                    }
                     if(op=="PlayStoryboard")s.boardId=P.boards.FirstOrDefault()?.id??"";
                     if(op=="PlayAudio"||op=="ShowCG"||op=="PlayVideo")
                         s.assetId=P.assets.FirstOrDefault(a=>a.kind==Kind(op))?.id??"";
@@ -172,6 +181,9 @@ namespace Cubisc.Studio
                     break;
                 case "SetCast":
                     y=CastSettings(n,step,list,x,y,w);
+                    break;
+                case "AnimatePortrait":
+                    y=AnimationSettings(n,step,list,x,y,w);
                     break;
                 case "Set":case "Add":
                     Value(T("变量"),VariableLabel(step.var),()=>Pick(T("变量"),P.variables.Select(v=>v.id),k=>SetOperand(step,k),VariableLabel));

@@ -23,6 +23,7 @@ namespace Cubisc.Studio
             var deadline = saveTime;
             var oldPan = pan;
             var oldZoom = zoom;
+            var oldLanguage = English;
             void Require(bool ok, string what)
             {
                 if (!ok) throw new InvalidOperationException("Typed dialogue authoring: " + what);
@@ -50,6 +51,44 @@ namespace Cubisc.Studio
                 Type(Find<RectTransform>(sidebar, "Variable." + v.id), "Variable.Default", literal);
                 return v;
             }
+            async UniTask CheckTypePicker(bool english)
+            {
+                English = english;
+                EditorPage();
+                Fit();
+                Tap(sidebar, T("新建变量"));
+                var tabs = Find<RectTransform>(popup, "Types");
+                var keys = new[] { "int", "float", "string" };
+                var buttons = keys.Select(k => Find<Button>(tabs, "Variable.Type." + k)).ToArray();
+                var labels = buttons.Select(b => b.GetComponentInChildren<Text>()).ToArray();
+                void Verify(int selected)
+                {
+                    Require(tabs.childCount == keys.Length, "type buttons replaced");
+                    for (int i = 0; i < keys.Length; i++)
+                    {
+                        var button = buttons[i];
+                        var rect = (RectTransform)button.transform;
+                        var label = labels[i];
+                        Require(button.isActiveAndEnabled && label.isActiveAndEnabled &&
+                            rect.anchoredPosition == new Vector2(i * 164, 0) && rect.sizeDelta == new Vector2(156, 38),
+                            "type row position");
+                        Require(label.text == TypeLabel(keys[i]) && label.alignment == TextAnchor.MiddleCenter &&
+                            label.rectTransform.anchoredPosition + label.rectTransform.rect.center == rect.rect.center &&
+                            label.preferredWidth <= label.rectTransform.rect.width, "type caption moved or clipped");
+                        Require(button.GetComponentsInChildren<Image>().Any(img => img.name == "check") == (selected == i),
+                            "type selection marker");
+                    }
+                }
+                Verify(0);
+                foreach (int index in new[] { 2, 0, 1, 1, 2, english ? 2 : 1 })
+                {
+                    buttons[index].onClick.Invoke();
+                    Verify(index);
+                }
+                await capture(english ? "VariableTypesEnglish" : "VariableTypes");
+                Verify(english ? 2 : 1);
+                Tap(popup, T("取消"));
+            }
             try
             {
                 Project = NewStory("灯塔 · 对白变体");
@@ -70,8 +109,10 @@ namespace Cubisc.Studio
                 undo.Clear(); redo.Clear();
                 section = "vars";
                 SelectOnly(fork.id);
-                EditorPage();
-                Fit();
+                dirty = false;
+                await CheckTypePicker(true);
+                await CheckTypePicker(false);
+                Debug.Log("CUBISC_VARIABLE_TYPES_PASS zh/en fixed captions and repeated selection");
                 var hero = CreateVariable("name", "string", "小雨");
                 var distance = CreateVariable("距离", "float", "1.5");
                 Require(hero.stringDefault == "小雨" && distance.floatDefault == 1.5f, "typed defaults");
@@ -130,6 +171,7 @@ namespace Cubisc.Studio
             finally
             {
                 Dismiss();
+                English = oldLanguage;
                 Project = previous;
                 baseline = before;
                 undo.Clear(); undo.AddRange(savedUndo);

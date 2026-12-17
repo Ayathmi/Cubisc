@@ -70,11 +70,12 @@ namespace Cubisc.Studio
                 block.steps.AddRange(new[]{
                     new Step{id="room",op="SetScene",assetId=scene},
                     new Step{id="friends",op="SetCast",spacing=-290,cast={
-                        new Portrait{name="芽",assetId=a,height=98},
-                        new Portrait{name="小满",assetId=b,height=98},
+                        new Portrait{name="芽",assetId=a,height=98,offsetY=-38,enter="Left",enterMs=550,exit="Left",exitMs=450},
+                        new Portrait{name="小满",assetId=b,height=95,offsetY=24,enter="Right",enterMs=650,exit="Right",exitMs=600},
                         new Portrait{name="客人",assetId=a,state="Hidden"}
                     }},
-                    new Step{id="tea",speaker="芽",text="你听，雨停了。我们还要在这里等吗？"},
+                    new Step{id="tea",speaker="芽",text="你听，<color=#6BE1DF><b>雨停了</b></color>。我们还要在这里等吗？"},
+                    new Step{id="hop",op="AnimatePortrait",actorName="小满",animation="Jump",durationMs=480},
                     new Step{id="reply",speaker="小满",text="再等一下吧。说好一起出发的，不能把{name}落下。"}
                 });
                 var choice=P.nodes.Find(n=>n.type=="Choice");
@@ -101,6 +102,7 @@ namespace Cubisc.Studio
                         text="快看，{name}就在前面！"}
                 }});
                 together.steps.Add(new Step{id="empty",op="SetCast"});
+                together.steps.Add(new Step{id="quiet",text="门轻轻地合上了。窗外传来熟悉的脚步声。"});
                 together.steps.Add(new Step{id="sunset",op="SetScene",fadeOutMs=600});
                 store.Save(folder,P);
                 StoryTransfer.Export(P,store.DirectoryOf(folder),Path.Combine(store.Root,"Dialogue.zip"));
@@ -108,11 +110,39 @@ namespace Cubisc.Studio
                 revealCommand="friends";Inspector();
                 await capture("StageLayout");
                 Preview();
+                Check(dialogue.Typing && dialogue.VisibleCharacters==0,"typewriter starts hidden");
                 Check(preview.SceneOpacity==0,"default fade in begins transparent");
-                await Until(()=>preview.SceneOpacity>=1f,"preview fade");
+                var left=previewStage.Find("Scene/Portrait.芽").GetComponent<RawImage>();
+                var right=previewStage.Find("Scene/Portrait.小满").GetComponent<RawImage>();
+                float entryX=left.rectTransform.anchoredPosition.x;
+                Check(left.color.a==0 && right.color.a==0,"enter starts transparent");
+                await Until(()=>preview.SceneOpacity>=1f && !preview.Portraits.Playing,"preview fades");
+                var stageHeight=previewStage.rect.height;
+                Check(left.color.a==1 && left.rectTransform.anchoredPosition.x>entryX &&
+                    Mathf.Abs(left.rectTransform.anchoredPosition.y+38f/1080*stageHeight)<.1f &&
+                    Mathf.Abs(right.rectTransform.anchoredPosition.y-(24f/1080-.035f)*stageHeight)<.1f,"offset with portrait focus");
                 Check(preview.Focus=="芽" && preview.SceneAssetId==scene &&
                     previewStage.Find("Scene/Portrait.芽") && !previewStage.Find("Scene/Portrait.客人"),"portrait visibility");
+                await Until(()=>!dialogue.Typing,"rich typewriter completes");
+                Check(!checkpoints.Last().name.Contains("<color"),"plain route caption");
+                Check(dialogue.CharacterCount=="你听，雨停了。我们还要在这里等吗？".Length,"TMP markup excluded");
                 await capture("DialoguePreview");
+                // Repeat the same shot with the untransformed timeline layer in the background slot.
+                var scenery = (RectTransform)previewStage.Find("Scene");
+                var background = scenery.Find("Background").GetComponent<RawImage>();
+                var still = new Board { clips = { new Clip { id="compare", assetId=scene, durationMs=1800 } } };
+                using (var monitor = CreateMonitor(still, scenery))
+                {
+                    monitor.Draw(0,false);
+                    scenery.Find("Program").SetAsFirstSibling();
+                    var layer = scenery.Find("Program/Layer compare").GetComponent<RawImage>();
+                    Check(layer.uvRect==background.uvRect && layer.rectTransform.rect.size==background.rectTransform.rect.size,
+                        "shared framing");
+                    background.enabled = false;
+                    await capture("MatchingStoryboard");
+                    background.enabled = true;
+                }
+                Tap(popup,"Preview.RichHelp");await capture("RichHelp");Tap(popup,"Close");
                 Tap(popup,"Auto");
                 await Until(()=>preview?.Step?.id=="reply","auto");
                 Tap(popup,"Auto");
@@ -129,8 +159,9 @@ namespace Cubisc.Studio
                 await Until(()=>preview.Options.Count==2,"rewind");
                 Check(preview.Values[time.id]==1,"choice rollback");
                 Tap(popup,"Option."+choice.options[1].id);
-                Check(preview.SpeechText==walk && previewStage.GetComponentsInChildren<Text>().Any(t=>t.text==walk),
+                Check(preview.SpeechText==walk && previewStage.GetComponentsInChildren<TMPro.TextMeshProUGUI>().Any(t=>t.text==walk),
                     "combined variant on stage");
+                await Until(()=>!dialogue.Typing,"variant printed");
                 await capture("VariantPreview");
                 void SetPreview(string oldValue,string next)
                 {
@@ -142,21 +173,39 @@ namespace Cubisc.Studio
                 Check(preview.SpeechText=="我给小雨打个电话吧。" && preview.ValueText(distance.id)=="2.25","variant fallback");
                 SetPreview("2.25","0.5");
                 await UniTask.NextFrame();
-                Advance();
+                dialogue.FinishTyping();Advance();
                 Check(preview.SpeechText=="快看，小雨就在前面！","variable-only variant");
+                await UniTask.NextFrame();
+                dialogue.FinishTyping();Advance();
+                Check(preview.Portraits.Playing && preview.Step.id=="quiet" &&
+                    !previewStage.Find("Dialogue/Speaker") && !previewStage.Find("Dialogue/Accent"),"preview prose during exit");
+                await Until(()=>!preview.Portraits.Playing,"preview portrait exit");
+                Check(!previewStage.GetComponentsInChildren<RawImage>().Any(i=>i.enabled && i.name.StartsWith("Portrait.")),
+                    "departed portraits released");
+                await capture("UnnamedDialogue");
                 Dismiss();
 
                 gameRoot=RectAt(canvas.transform,"Game fixture",0,0,W,H);
                 var game=gameRoot.gameObject.AddComponent<DialoguePlayer>();
                 var storage=new StorySaveStore(store.Root);
                 game.Play(P,LoadImage,storage);
-                await Until(()=>game.Runner.SceneOpacity>=1f,"game fade");
+                void NextGame()
+                {
+                    if(game.Typing)
+                    {
+                        var before=game.Runner.Step;
+                        Tap(gameRoot,"Dialogue");
+                        Check(!game.Typing && game.Runner.Step==before,"first click completes text");
+                    }
+                    Tap(gameRoot,"Dialogue");
+                }
+                await Until(()=>game.Runner.SceneOpacity>=1f && !game.Runner.Portraits.Playing,"game fade");
                 await capture("GameStage");
                 Tap(gameRoot,"Save");Tap(gameRoot,"New save");
-                Tap(gameRoot,"Dialogue");
+                NextGame();
                 Check(game.Runner.Focus=="小满","step");
                 Tap(gameRoot,"QuickSave");
-                Tap(gameRoot,"Dialogue");
+                NextGame();
                 Check(game.Runner.Options.Count==2,"show options");
                 await UniTask.Delay(2150,ignoreTimeScale:true);
                 await capture("GameOptions");
@@ -172,9 +221,19 @@ namespace Cubisc.Studio
                 Tap(gameRoot,"Option."+choice.options[1].id);
                 Check(game.Runner.SpeechText==walk,"game combined variant");
                 Tap(gameRoot,"QuickSave");
-                Tap(gameRoot,"Dialogue");
+                NextGame();
                 Check(game.Runner.SpeechText=="快看，阿夏就在前面！","game variable variant");
-                Tap(gameRoot,"Dialogue");
+                NextGame();
+                Check(game.Runner.Step.id=="quiet" && game.Runner.Portraits.Playing &&
+                    !gameRoot.GetComponentsInChildren<Text>().Any(t=>t.name=="Speaker" || t.text=="旁白" || t.text=="Narrator"),
+                    "game prose, no fallback name");
+                Tap(gameRoot,"Log");
+                var row=gameRoot.GetComponentsInChildren<Button>().Single(b=>b.name=="Line.5");
+                Check(!row.transform.Find("Speaker") && row.transform.Find("Body"),"prose in log");
+                Tap(gameRoot,"Line.5");
+                Check(game.Runner.Portraits.Playing,"history resumes motion");
+                await Until(()=>!game.Runner.Portraits.Playing,"game exit");
+                NextGame();
                 Check(game.Runner.Ended && game.Runner.Scene.SourceCount>0 && game.Runner.Scene.SourceWeight(0)>0,"fade out starts");
                 await Until(()=>game.Runner.Scene.SourceCount==0,"game fade out");
                 Tap(gameRoot,"QuickLoad");
@@ -185,7 +244,7 @@ namespace Cubisc.Studio
                 Check(game.Runner.ValueText(distance.id)=="1.5","rollback float effect");
                 Tap(gameRoot,"Log");Tap(gameRoot,"Line.0");
                 Check(game.Runner.Step.id=="tea","game log");
-                Debug.Log("CUBISC_DIALOGUE_PASS preview, visuals, game, log, rollback, manual and quick saves, typed values, variants, fades");
+                Debug.Log("CUBISC_DIALOGUE_PASS preview, game, rollback, saves, typed values, variants, fades, portrait Y, entrances, exits, nameless lines and log");
             }
             finally
             {

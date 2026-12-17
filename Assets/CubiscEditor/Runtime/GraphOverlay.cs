@@ -30,12 +30,21 @@ namespace Cubisc.Studio
         }
         void NavigationTools()
         {
+            void PinRight(RectTransform button)
+            {
+                button.anchorMin=button.anchorMax=Vector2.one;
+                button.anchoredPosition-=new Vector2(viewW,0);
+            }
             var r=Box(tools,16,15,Mathf.Min(515,viewW-324),40,"282828FA","rounded",true);
-            Btn(r,"",3,3,34,34,()=>EnterGroup(N(group)?.parent??""),"back",Tile);
-            Btn(r,Breadcrumb(),42,3,r.sizeDelta.x-46,34,()=>EnterGroup(""),null,"282828");
-            Btn(tools,T("添加节点"),viewW-147,15,131,40,()=>AddMenu(),"add",Accent);
+            bool root=string.IsNullOrEmpty(group);
+            var back=Btn(r,"",3,3,34,34,()=>{if(!root)EnterGroup(N(group)?.parent??"");},"back",root?"2D2D2D":Tile,root?"646464":White);
+            back.GetComponent<Button>().interactable=!root;
+            back.GetComponent<ControlMotion>().enabled=!root;
+            if(root)Label(r,Breadcrumb(),47,3,r.sizeDelta.x-56,34,14,White,false,TextAnchor.MiddleCenter);
+            else Btn(r,Breadcrumb(),42,3,r.sizeDelta.x-46,34,()=>EnterGroup(""),null,"282828");
+            PinRight(Btn(tools,T("添加节点"),viewW-147,15,131,40,()=>AddMenu(),"add",Accent));
             if(inspectorHidden&&Focused!=null)
-                Btn(tools,T("属性"),viewW-269,15,110,40,()=>{inspectorHidden=false;RefreshGraph();},"tune");
+                PinRight(Btn(tools,T("属性"),viewW-269,15,110,40,()=>{inspectorHidden=false;RefreshGraph();},"tune"));
             if(selected.Count>1)Btn(tools,T("封装为子图"),WorkWidth/2-85,66,170,38,Pack,"group",Accent);
             var z=Box(tools,17,viewH-61,199,43,Panel,"rounded",true);
             Btn(z,"",4,4,34,34,()=>ZoomAt(new Vector2(WorkWidth,viewH)/2,.85f),"minus");
@@ -45,6 +54,7 @@ namespace Cubisc.Studio
             mapItems.Clear();mapLines=null;
             if(cards.Count==0)return;
             map=Box(tools,viewW-238,viewH-150,222,134,"252525F4","rounded",true);
+            PinRight(map);
             map.name="Minimap";
             mapLines=NewLines(map,"Links",222,134);mapLines.mini=true;
             foreach(string id in cards.Keys)
@@ -55,6 +65,7 @@ namespace Cubisc.Studio
             SyncMap();
             var g=map.gameObject.AddComponent<Gesture>();
             g.down=g.drag=e=>{
+                cameraTween.Kill();
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(map,e.position,null,out var pos);
                 var pt=mapCenter+new Vector2(pos.x-111,-pos.y-67)/mapScale;
                 pan=new Vector2(WorkWidth,viewH)/2-pt*zoom;TransformGraph();
@@ -85,14 +96,24 @@ namespace Cubisc.Studio
         {
             detail.anchoredPosition=new Vector2(W-Right-16,-137);
         }
-        void SlideSidebar(bool slide)
+        TweenHandle sidebarTween;
+        void ToggleSidebar(string next)
         {
-            if(slide)
-            {
-                var pos=sidebar.anchoredPosition;sidebar.anchoredPosition=pos+Vector2.left*70;
-                Tween.Move(sidebar,pos,.2f);
-            }
-            TweenInCard(sidebar,0);
+            float start=viewport.anchoredPosition.x;
+            collapsed=next==section&&!collapsed;
+            section=next;EditorPage();
+            if(Mathf.Approximately(start,Left))return;
+            if(collapsed){sidebar.gameObject.SetActive(true);LeftPanel();}
+            PositionSidebar(start);
+            sidebarTween=Tween.To(start,Left,.23f,PositionSidebar,Ease.InOutCubic,sidebar)
+                .OnComplete(()=>sidebar.gameObject.SetActive(!collapsed));
+        }
+        void PositionSidebar(float left)
+        {
+            sidebar.anchoredPosition=new Vector2(left-267,-66);
+            viewport.anchoredPosition=new Vector2(left,-66);
+            grid.rectTransform.sizeDelta=board.sizeDelta=tools.sizeDelta=viewport.sizeDelta=new Vector2(W-left,viewH);
+            TransformGraph();
         }
         void InspectorHeader(Node n)
         {

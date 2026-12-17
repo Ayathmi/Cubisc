@@ -1,8 +1,8 @@
 # Cubisc · Unity 运行包
 
-本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.4.1.unitypackage`。同一项目只保留一份 Cubisc 源码。
+本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.4.3.unitypackage`。同一项目只保留一份 Cubisc 源码。
 
-1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。当前仓库已在 Assets 中安装 UniTask，无需重复引入。`.unitypackage` 内的 `package.json` 记录版本与依赖，导入时不会自动安装依赖。
+1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。保留 Unity 内置 Audio、Video 模块，通过 **Window → TextMeshPro → Import TMP Essential Resources** 导入字体资源。`.unitypackage` 内的 `package.json` 记录版本与依赖，导入时不会自动安装依赖。
 2. 选择 **Assets → Import Package → Custom Package…**，打开 `.unitypackage`，保留全部条目并点击 **Import**。编译完成后可通过 **Cubisc → Tests → Transfer** 验证故事交接。
 3. 导入后文件位于 `Assets/CubiscPackage`。包内包含运行时、Unity 导入工具、测试和说明。Windows 创作端单独分发，故事 ZIP 通过 **Cubisc → Import Story Package** 接收。
 
@@ -10,12 +10,16 @@
 
 ## 把对话放进游戏场景
 
-1. 导入 Studio 导出的故事 ZIP 后，在 Project 窗口选中生成的 `project.json`，执行 **Cubisc → Create Dialogue Player**。该操作在当前场景创建全屏 Canvas、对话播放器和所需的输入组件，并按资产 ID 绑定图片。可通过 Unity 撤销。
-2. 按 Play。点击对话框推进，遇到选项时手动选择。底栏可切换自动播放、快进和快退，点击「停止」恢复手动。对话日志按时间倒序排列，点击一行回到该句，恢复当时的分支、变量和画面。改选后日志只保留新路线。
+1. 导入 Studio 导出的故事 ZIP 后，在 Project 窗口选中生成的 `project.json`，执行 **Cubisc → Create Dialogue Player**。该操作在当前场景创建全屏 Canvas、对话播放器和所需的输入组件，并按资产 ID 绑定图片、音频和视频。可通过 Unity 撤销。
+2. 按 Play。点击对话框补全正在逐字显示的 TMP 正文，再次点击推进，遇到选项时手动选择。底栏可切换自动播放、快进和快退，点击「停止」恢复手动。对话日志按时间倒序排列，点击一行回到该句，恢复当时的分支、变量和画面。改选后日志只保留新路线。
 3. 点击「存档」新建或确认覆盖普通存档。「读档」只列出当前项目的记录。每个项目有一个独立的快速槽，「快速存档」直接更新该槽，「快速读档」立即恢复。文件位于 `Application.persistentDataPath/saves`，不设槽位总数上限。日志按 ID 保存，正文和说话人从当前故事解析。单个 JSON 槽位上限为 16 MiB。
 4. 在 Inspector 中可指定字体、英文控制栏、自动阅读时长及快进间隔。请为发布平台提供覆盖剧情字符的字体。使用自己的加载器时可在 Canvas 下创建全拉伸的 `DialoguePlayer`，调用 `player.Play(project, id => textures[id])`。该方法借用纹理，释放由加载器负责。
 
-`DialoguePlayer` 直接处理背景、立绘、CG、对话、等待和选择。分镜合成、视频与音频由游戏提供实现 `IDialogueMedia` 的组件并绑定到 **Media Adapter**。`Present` 收到当前位置和媒体层，返回 true 时应在完成后用原来的步骤和访问号调用 `MediaEnded`。宿主应处理重复调用、后台播放和中断。没有适配器时会提示并跳过音视频，分镜只按时长等待。游戏不会依赖 Windows Studio 的解码器。
+向导按需添加 `UnityDialogueMedia` 和 `GameAudio`，在场景中序列化素材 ID 与 Clip 的映射。程序化创建时，可在 `Play` 前调用 `GameAudio.Configure`、`UnityDialogueMedia.Configure` 和 `player.SetMedia(adapter)`。自定义 `IDialogueMedia` 也可通过 **Media Adapter** 接入，`Present` 返回 true 后，用原始步骤和访问号调用 `MediaEnded`。
+
+游戏通过 [VideoPlayer](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Video.VideoPlayer.html) 解码 VideoClip。Studio 用同一接口打开工作区文件。独立视频直接播放内嵌原声，分镜视频静音，配乐通过音轨单独编排。分镜与背景的静态图片采用同一居中裁切，视频完整显示。按[目标平台](https://docs.unity3d.com/6000.0/Documentation/Manual/VideoSources-FileCompatibility.html)选择编码。建议 Windows、Android 使用 MP4 / H.264，Linux 使用 WebM / VP8 + Vorbis。
+
+`AnimatePortrait` 通过 `actorName` 指定在场角色。`animation` 可用 `Fall`、`Stand`、`Jump`、`LeanLeft`、`LeanRight`、`Restore` 和 `Flip`。翻转指定 `assetId` 时在中点换图。动作不阻塞剧情，需要串行动作时插入 `Wait`。
 
 ## 引用边界
 
@@ -29,9 +33,9 @@
 | `Cubisc.Audio` | 音频队列与播放适配接口 |
 | `Cubisc.Motion` | UGUI、TMP 与 Transform 的补间、停止和复用。见 [接入示例与分配边界](Runtime/Motion/README.md) |
 
-## 0.4.1 数据与运行约定
+## 0.4.3 数据与运行约定
 
-请新建项目。此版不提供旧项目迁移，交接包使用第 3 版协议，最低执行器版本为 `3.1.0`，存档使用第 4 版。包版本号与数据版本分别管理。
+请新建项目。此版不提供旧项目迁移，交接包使用第 3 版协议，最低执行器版本为 `3.3.0`，存档使用第 4 版。包版本号与数据版本分别管理。
 
 - **修订和存档**　Studio 成功写入工作区时递增 `StoryProject.revisionId`。`contentVersion` 是显示标签。游戏侧可用 `new StorySaveStore(Application.persistentDataPath)` 写本地槽位。`saveVersion=4` 使用稳定 ID 保存游标、分支记录、变量和画面，记录后台分镜与独立视频的位置。加载时会拒绝更高的修订号或失效的引用。
 - **场景和角色**　`SetScene.assetId` 设置背景，空 ID 清空。`SetCast.cast` 依次列出角色，空列表清空。`spacing` 表示自动均分后的附加间距。未隐藏的同名说话人可自动突显，单句 `Say.focus` 优先。`StoryProject.ui` 引用对话框、普通选项和悬停选项图片，字号和尺寸以 1920 × 1080 为基准。
@@ -40,7 +44,7 @@
 - **子图资产**　对已有子图调用 `StoryGraph.SaveSubgraph(project, groupId, name)`，再用 `InstantiateSubgraph(project, assetId, parent, x, y)` 创建实例。`ApplySubgraph` 用实例内容更新资产和其他实例，已连接的外部端口受保护。`RevertSubgraph` 只还原当前实例，`DetachSubgraph` 切断关联。运行时沿实例的实际节点和端口执行。
 - **播放和中断**　`PlayStoryboard` 和 `PlayVideo` 的 `background=true` 允许故事继续。宿主按 `StoryRunner.BackgroundBoard`、`BackgroundVideo` 及各自进度同步呈现。`StopStoryboard` 清除后台分镜及其音轨，不提交结束 CG。`StopVideo` 只清除独立视频。`HideCG` 清除独立 CG 层，保留场景背景。宿主收到 `StopAudio` 时，应停播并清空 `lane` 对应的队列，`All` 表示全部通道。Studio 的 `Preview.cs` 提供具体接入示例。
 - **分镜曲线**　`FilmTime` 提供 24、25、30、60 帧时间码、修剪和拆分，范围含起点、不含终点。`Clip.animated` 的位 0 至 6 依次代表水平位移、垂直位移、宽度、高度、等比缩放、旋转、不透明度。`pose` 保存静态值，每个 `FilmKey.channels` 只记录该帧实际有键的属性。`FilmTime.Animate` 开关单项动画，关闭时采样为静态值并清除该项的所有键。`FilmTime.Write` 修改数值，`FilmTime.Pose` 在片段内按帧采样。入、出切线可指定斜率，未设置时使用相邻两点的直线斜率。解码、合成和着色器由宿主呈现层执行。
-- **声音**　三路队列各可等待 64 项。三参数播放工厂 `(lane, source, slice)` 可以读取 `AudioSlice` 源入点、长度和淡入淡出。Studio 使用 Wwise 0 到 10 整数档，完整文件可走 Wwise PCM 外部源模板，剪辑和淡化通过 Windows PCM16 WAV 源音试听。游戏侧需在自己的音频适配中处理切段和增益。
+- **声音**　每路队列可等待 64 项。**Project Settings → Cubisc** 切换 Unity Audio 或 Wwise，配置 SFX、Music、UI 的 0–10 音量、RTPC 和事件映射。Studio 固定使用 Unity Audio。详见[音频接入](Audio.md)。
 
 ### 变量与对白变体
 
@@ -52,11 +56,21 @@
 
 日志和存档按变体 ID 和说话时的变量值恢复台词。存档未加密，字符串变量也会作为明文记录。使用 `store.ForProject(project.projectId, project)` 可获取含实际显示台词的存档标题。
 
+### 立绘与说话人
+
+`Portrait.offsetY` 使用 1080 高度基准，范围 −1080 到 1080。正值上移，负值下移，0 为底部对齐。非活动角色在偏移基础上再下沉舞台高度的 3.5%。
+
+`Portrait.enter` 和 `Portrait.exit` 可分别选择 `None`、`Fade`、`Left`、`Right`、`Up` 或 `Down`。方向代表入场起点或退场终点，滑动时同步淡入或淡出。`enterMs` 和 `exitMs` 范围为 0 到 60000 毫秒。默认各淡化 300 毫秒。选择 `None` 或时长设为 0 可立即切换。
+
+`SetCast` 按角色名匹配前后两组立绘。同名角色更换表情或切换突显不会重新入场。隐藏、移除或清空时使用最后一次可见时的退场设置。动画不阻塞后续指令。当前动画随存档、快退和日志跳转还原。自定义渲染器可从 `runner.Portraits.Items` 读取每一帧的立绘位置、透明度和退场状态。直接从段落中间预览时，之前的立绘以完成状态显示。
+
+说话人在变量替换后为空或只含空白时，对话框与日志只显示正文，不保留姓名栏的位置。
+
 ### 背景过渡
 
 `project.ui.sceneFadeInMs` 和 `sceneFadeOutMs` 分别控制新图淡入与旧图淡出，默认各 350 毫秒，范围为 0 到 60000。每条 `SetScene` 的 `fadeInMs` 与 `fadeOutMs` 可单独覆盖，−1 继承默认值，0 立即完成。换图时两个过程并行，清空只执行淡出。相同背景不会重复播放。过渡进度可随存档还原。
 
-`DialoguePlayer` 已驱动背景动画。自定义宿主重绘时调用 `view.DrawScene(runner)`，播放中每帧调用 `view.TickScene(deltaSeconds)`。自行绘制的宿主可改为调用 `runner.TickScene(deltaSeconds)`，每帧只推进一次。
+`DialoguePlayer` 已驱动背景与立绘动画。自定义宿主重绘时调用 `view.DrawScene(runner)`，播放中每帧调用 `view.TickScene(deltaSeconds)`。自行绘制的宿主可改为调用 `runner.TickScene(deltaSeconds)`，每帧只推进一次。
 
 ## 注册模型、UI 服务与命令
 
@@ -109,7 +123,7 @@ public sealed class Desk : MonoBehaviour
 
 在 Unity 菜单选择 **Cubisc → Import Story Package**，选择完整 ZIP。先在系统临时目录核对版本、路径、清单、哈希、语言表、素材文件头、分镜与控制流。确认后才在 Unity 工程的 Temp 中整理文件，成功时整目录移入 `Assets/CubiscGenerated/<项目>/r00000001/` 并选中 `project.json`，其中编号取自修订 ID。取消不写 Assets。已有修订拒绝覆盖。Windows 保留名、路径和 Unity 特殊目录名不会作为落地目录直接使用，必要时改用稳定摘要。逻辑资产 ID 保留，物理文件重映射为 `assets/<sha256>.<扩展名>`。
 
-交接 ZIP 的清单使用 `schemaVersion=3` 和 `minRuntime=3.1.0`。接收端只接受 v3 清单。
+交接 ZIP 的清单使用 `schemaVersion=3` 和 `minRuntime=3.3.0`。接收端只接受 v3 清单。
 
 运行时也可以调用 `StoryTransfer.Import(zipPath, newDirectory)`，接收目录须尚未创建。返回的 `StoryProject` 已解析基础语言和分镜，媒体按相对路径存放。调用方负责保存工作区的 `project.json`。导出用 `StoryTransfer.Export(project, directory, zipPath)`，必须指定新文件名。同步 IO 可在后台执行，期间避免并发修改项目。
 
@@ -118,7 +132,7 @@ public sealed class Desk : MonoBehaviour
 ## 复验入口
 
 - **Cubisc → Tests → Dialogue** 检查自动阅读、回退改选、对白变体、变量更名、日志还原和多项目存档隔离。
-- **Cubisc → Tests → Presentation** 检查背景取景和过渡、立绘排布和状态、滚动、选项悬停与点击。
+- **Cubisc → Tests → Presentation** 检查背景取景和过渡、立绘排布、偏移、进退场、空白说话人、滚动、选项悬停与点击。
 
 - **Cubisc → Tests → Framework** 调用 `Cubisc.Framework.Tests.FrameworkChecks.Run()`。检查作用域隔离、销毁顺序、循环依赖、重入事件、命令、异步取消、UI 切换。预热后对两名订阅者同步发布 100,000 次，以 `GC.GetAllocatedBytesForCurrentThread()` 测量当前线程，任何非零增量都会抛错。
 - **Cubisc → Tests → Transfer** 使用独立临时工程生成测试故事和媒体，覆盖版本、指令组、子图实例、曲线、确定性导出、拒绝篡改、路径越界、取消接收和同名修订保护。

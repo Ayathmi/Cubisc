@@ -67,6 +67,7 @@ namespace Cubisc.Story
                 ["elapsedMs"] = ElapsedMs
             };
             if (Scene.Playing) state["sceneFade"] = Scene.Save();
+            if (Portraits.Save() is JArray tracks) state["portraitClips"] = tracks;
             if (withChoices) state["choices"] = CaptureChoices();
             return state;
         }
@@ -169,6 +170,7 @@ namespace Cubisc.Story
             if (visual.Length != 0) images.Add(visual);
             if (scene.Length != 0) images.Add(scene);
             var fade = SceneFade.Read(scene, state["sceneFade"], images);
+            var portraits = CastMotion.Read(cast, state["portraitClips"], nodes.Values, images);
             if (cast != null)
                 foreach (var actor in cast.cast)
                 {
@@ -214,6 +216,7 @@ namespace Cubisc.Story
             bool focused = (bool)state["focusActive"];
             string focus = focused ? ResolveFocus(cast, speech, speaker) : "";
             if (focused && focus.Length == 0) throw new InvalidDataException("存档立绘聚焦角色已失效");
+            portraits.SetFocus(focus);
             var board = state["board"] as JObject;
             var time = state["elapsedMs"] ?? board?["timeMs"];
             long elapsed = time == null ? 0 : Number(time);
@@ -259,6 +262,7 @@ namespace Cubisc.Story
             choices.AddRange(loadedChoices);
             VisualAssetId = visual;
             Scene = fade;
+            Portraits = portraits;
             Cast = cast;
             Focus = focus;
             BackgroundBoard = sequence;

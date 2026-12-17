@@ -20,7 +20,7 @@ namespace Cubisc.Studio
     [DisallowMultipleComponent]
     public sealed partial class StudioApp : MonoBehaviour
     {
-        public const string StudioVersion = "0.4.1";
+        public const string StudioVersion = "0.4.3";
         sealed class Desk {public string page;}
         readonly struct Navigate { public readonly string name; public Navigate(string n){ name=n; } }
         readonly struct Notice { public readonly string text; public readonly bool error; public Notice(string s,bool e){text=s;error=e;} }
@@ -146,7 +146,10 @@ namespace Cubisc.Studio
                     if(k.zKey.wasPressedThisFrame)History(false);
                     if(k.yKey.wasPressedThisFrame)History(true);
                     if(k.gKey.wasPressedThisFrame){if(k.shiftKey.isPressed)Ungroup();else Pack();}
-                    if(k.dKey.wasPressedThisFrame)Duplicate();
+                    if(k.cKey.wasPressedThisFrame)CopySelection();
+                    if(k.vKey.wasPressedThisFrame)PasteSelection();
+                    if(k.dKey.wasPressedThisFrame&&k.shiftKey.isPressed)Duplicate();
+                    else if(k.dKey.wasPressedThisFrame||k.xKey.wasPressedThisFrame)CutSelection();
                 }
                 else if(k.fKey.wasPressedThisFrame)Fit();
                 else if(k.deleteKey.wasPressedThisFrame)DeleteSelection();
@@ -270,10 +273,10 @@ namespace Cubisc.Studio
         {
             var loaded=store.Open(dir);
             ReleaseImages();
-            ResetGraph();
+            graphClipboard=null;ResetGraph();
             Project=loaded;folder=dir;undo.Clear();redo.Clear();dirty=false;filter="";group="";section="graph";
             baseline=EditSnapshot(P);SelectOnly(P.nodes.FirstOrDefault(n=>n.type=="Block"&&n.parent=="")?.id??P.entry);
-            Go("editor");Fit();Appear(page,7);
+            Go("editor");FitGraph(false);Appear(page,7);
             if(zoom<.82f && Focused!=null && cards.ContainsKey(current))
             {
                 zoom=Mathf.Clamp((WorkWidth-64)/884f,.82f,1f);
@@ -284,6 +287,7 @@ namespace Cubisc.Studio
         void ReturnHome()
         {
             FlushEdits();if(dirty)return;
+            graphClipboard=null;cameraTween.Kill();sidebarTween.Kill();
             sound.StopAll();ReleaseImages();wiring=null;group="";SelectOnly("");Project=null;Go("home");
         }
         void ImportPackage(string file)

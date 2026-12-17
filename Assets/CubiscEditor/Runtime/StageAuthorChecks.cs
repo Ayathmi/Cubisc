@@ -108,12 +108,30 @@ namespace Cubisc.Studio
                 SetImage(detail, "Cast.Add", actor);
                 Type(detail, "Portrait.Name", "甲");
                 Type(detail, "Portrait.Height", "71");
+                Type(detail, "Portrait.OffsetY", "-60");
+                Tap(detail, "Portrait.Enter");
+                Tap(popup, "从左滑入");
+                Type(detail, "Portrait.EnterMs", "450");
+                Tap(detail, "Portrait.Exit");
+                Tap(popup, "向下滑出");
+                Type(detail, "Portrait.ExitMs", "650");
                 SetImage(detail, "Cast.Add", actor);
                 Tap(detail, "Portrait.State");
                 Tap(popup, "非活动");
                 Require(cast.cast.Count == 2 && cast.cast[0].height == 71 && cast.spacing == -90, "cast setup");
                 Tap(inspectorContent.Find("Portrait.0"), "next");
                 Require(cast.cast[1].name == "甲" && cast.cast[1].state == "Inactive", "portrait order and state");
+                var edited = cast.cast[1];
+                Require(edited.offsetY == -60 && edited.enter == "Left" && edited.enterMs == 450 &&
+                    edited.exit == "Down" && edited.exitMs == 650, "individual portrait animation settings");
+                Tap(detail, "Cast.Preview");
+                RawImage Sample() => popup.GetComponentsInChildren<RawImage>().Single(i => i.name == "Portrait.甲");
+                Tap(popup, "Cast.Enter");
+                Require(Sample().color.a == 0, "entrance replay");
+                Tap(popup, "Cast.Exit");
+                Require(Sample().color.a == 1 && Mathf.Abs(Sample().rectTransform.anchoredPosition.y -
+                    648 * (-60f / 1080 - .035f)) < .1f, "exit replay keeps offset and inactive drop");
+                Dismiss();
                 Tap(detail, "Cast.Follow");
                 Require(!cast.followSpeaker, "speaker tracking");
                 AddStep(block);
@@ -148,7 +166,41 @@ namespace Cubisc.Studio
                 History(true);
                 Require(P.ui.textColor == "C3DDEE", "redo color");
                 if (capture != null) await capture("StageAuthoring");
-                Debug.Log("CUBISC_STAGE_AUTHOR_PASS");
+                AddStep(N("scene"));
+                Tap(popup, "Insert.AnimatePortrait");
+                Tap(detail, "Action.Actor");
+                Tap(popup, "甲");
+                Tap(detail, "Action.Preset");
+                Tap(popup, "翻转");
+                Type(detail, "Action.Duration", "480");
+                SetImage(detail, "Action.Swap", panel);
+                var action = N("scene").steps.Last();
+                Require(action.op == "AnimatePortrait" && action.animation == "Flip" && action.durationMs == 480 &&
+                    action.actorName == "甲" && action.assetId == panel.id, "author flip and artwork");
+                Require(ReferencesFor("asset", panel.id).Count == 4, "flip counted as an image reference");
+                History(false);
+                Require(N("scene").steps.Last().assetId == "", "undo flip swap");
+                History(true);
+                Require(N("scene").steps.Last().assetId == panel.id, "redo flip swap");
+                revealCommand = N("scene").steps.Last().id;
+                Inspector();
+                if (capture != null) await capture("PortraitAction");
+                Tap(detail, "Action.Preview");
+                Tap(popup, "Action.Replay");
+                Require(Sample().texture == LoadImage(actor.id), "flip starts with original image");
+                float untilSwap = Time.realtimeSinceStartup + 3;
+                while (Sample().texture != LoadImage(panel.id) && Time.realtimeSinceStartup < untilSwap)
+                    await UniTask.NextFrame();
+                Require(Sample().texture == LoadImage(panel.id), "flip replaces image");
+                Dismiss();
+                Tap(detail, "Action.Preset");
+                Tap(popup, "站起");
+                Require(N("scene").steps.Last().assetId == "", "release flip image on preset change");
+                Tap(detail, "Action.Preview");
+                Require(Mathf.Abs(Mathf.DeltaAngle(0, Sample().rectTransform.localEulerAngles.z) + 88) < .1f, "stand begins lying down");
+                Dismiss();
+                Debug.Log("CUBISC_PORTRAIT_ACTION_PASS authoring, undo/redo, preview, flip swap and stand");
+                Debug.Log("CUBISC_STAGE_AUTHOR_PASS offsets, entry and exit settings, preview replay and skins");
             }
             finally
             {

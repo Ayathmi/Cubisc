@@ -28,19 +28,29 @@ namespace Cubisc.Studio
             name.name = "Variable.Name";
             if (existing == null)
             {
-                var tabs = RectAt(d, "Types", 24, 118, 484, 40);
-                void DrawTypes()
+                const float width = 156, height = 38, gap = 8, gutter = 36;
+                var tabs = RectAt(d, "Types", 24, 118, 3 * width + 2 * gap, height);
+                RectTransform selected = null;
+                foreach (var key in new[] { "int", "float", "string" })
                 {
-                    Clear(tabs);
-                    int i = 0;
-                    foreach (var key in new[] { "int", "float", "string" })
+                    // Hover/press tint belongs to the button. Only the selection layer changes.
+                    RectTransform mark = null;
+                    var btn = Btn(tabs, "", (width + gap) * tabs.childCount, 0, width, height, () =>
                     {
-                        var btn = Btn(tabs, TypeLabel(key), 164 * i++, 0, 156, 38, () => { type = key; DrawTypes(); },
-                            key == type ? "check" : null, key == type ? "505050" : Tile);
-                        btn.name = "Variable.Type." + key;
-                    }
+                        if (key == type) return;
+                        selected.gameObject.SetActive(false);
+                        type = key;
+                        selected = mark;
+                        selected.gameObject.SetActive(true);
+                    });
+                    btn.name = "Variable.Type." + key;
+                    mark = Box(btn, 0, 0, width, height, "FFFFFF24", "rounded");
+                    mark.name = "Selection";
+                    Icon(mark, "check", 11, (height - 18) / 2, 18, Teal);
+                    mark.gameObject.SetActive(key == type);
+                    if (key == type) selected = mark;
+                    Label(btn, TypeLabel(key), gutter, 0, width - 2 * gutter, height, 14, White, false, TextAnchor.MiddleCenter);
                 }
-                DrawTypes();
             }
             else Label(d, L("重命名会同步更新对白、选项和子图中的占位符。",
                 "Renaming updates placeholders in dialogue, choices and subgraphs."), 25, 117, 482, 40, 14, Muted, false, TextAnchor.MiddleLeft, true);

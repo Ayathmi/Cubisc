@@ -52,7 +52,7 @@ namespace Cubisc.Studio
             Box(side,251,0,1,H,Line);
             Icon(side,"logo",16,18,60,White);
             Label(side,"Cubisc",80,17,158,43,26,White,true);
-            Label(side,"STUDIO   /   "+StudioVersion,82,54,155,22,12,Muted,true);
+            Label(side,"STUDIO "+StudioVersion,82,54,155,22,12,Muted,true);
             Btn(side,T("项目主页"),14,114,224,46,()=>{projectQuery="";Home();},"home","363636",White,16);
             Btn(side,T("打开项目"),14,168,224,46,()=>PickFile("project.json","打开项目",OpenFile),"folders","1F1F1F",White,16);
             Btn(side,T("导入交接包"),14,222,224,46,()=>PickFile("*.zip","导入 ZIP",ImportPackage),"export","1F1F1F",White,16);
@@ -62,8 +62,8 @@ namespace Cubisc.Studio
             Label(side,T("界面语言"),24,H-72,118,38,14,Muted);
             LanguageButton(side,148,H-71);
             float x=304,w=W-x-50;
-            Label(page,T("节点模板"),x,31,405,48,25,White,true);
-            Label(page,L("查看用法和行为，或从可运行的案例开始。","Inspect how a node works or open a working example."),x,78,w-245,31,15,Muted);
+            Label(page,T("教学案例"),x,31,405,48,25,White,true);
+            Label(page,T("查看节点的基本教学，快速上手Cubisc"),x,78,w-245,31,15,Muted);
             int visible=Mathf.Clamp(Mathf.FloorToInt((w+16)/181),4,6);
             float gap=16,unit=Mathf.Min(230,(w+gap)/visible),tile=unit-gap;
             float right=x+visible*unit-gap;
@@ -108,11 +108,14 @@ namespace Cubisc.Studio
                 foreach(var (dir,title) in projects)
                 {
                     if(dir.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 && title.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
-                    var n=Btn(listing,"",0,index*65,w,58,()=>OpenProject(dir),null,Panel);
+                    var n=Btn(listing,"",0,index*65,w-56,58,()=>OpenProject(dir),null,Panel);
                     Icon(n,"graph",19,18,22,White);
                     Label(n,title==dir?dir:title+"    /    "+dir,60,8,w-380,42,16,White,true);
-                    Label(n,File.GetLastWriteTime(Path.Combine(store.DirectoryOf(dir),"project.json")).ToString("yyyy.MM.dd   HH:mm"),w-265,9,210,40,14,Muted);
-                    Icon(n,"next",w-40,20);
+                    Label(n,File.GetLastWriteTime(Path.Combine(store.DirectoryOf(dir),"project.json")).ToString("yyyy.MM.dd   HH:mm"),w-265,9,157,40,14,Muted);
+                    Icon(n,"next",w-95,20);
+                    var trash=Btn(listing,"",w-48,index*65+8,42,42,()=>ConfirmProjectDeletion(dir),"bin",Panel,Muted);
+                    trash.name="Project.Delete."+dir;
+                    BindTip(trash,L("删除项目","Delete project"),L("一并删除项目下的已导入资产和导出文件。","Also removes imported assets and exports in the project folder."),"bin");
                     index++;
                 }
                 if(index==0)
@@ -125,6 +128,22 @@ namespace Cubisc.Studio
             }
             search.onValueChanged.AddListener(ListProjects);ListProjects(projectQuery);
         }
+        void ConfirmProjectDeletion(string dir)
+        {
+            var project=store.Open(dir);
+            var d=Dialog(L("删除项目","Delete project"),600,270);
+            Label(d,project.title,24,65,552,32,17,White,true);
+            Label(d,store.DirectoryOf(dir),24,99,552,40,13,Muted,false,TextAnchor.MiddleLeft,true);
+            Label(d,L("将永久删除整个项目文件夹，包括已导入资产、导出文件及其中的其他文件。此操作不可撤销。确定要删除吗？",
+                "Permanently delete this folder, including imported assets, exports and all other files in it? This cannot be undone."),
+                24,142,552,57,15,White,false,TextAnchor.MiddleLeft,true);
+            Btn(d,T("取消"),354,210,98,38,Dismiss);
+            Btn(d,T("删除"),464,210,110,38,()=>{
+                Dismiss();
+                store.DeleteProject(dir,project.projectId,project.revisionId);
+                Home();
+            },"bin",Accent);
+        }
         static void TweenInCard(RectTransform card,int index)
         {
             var alpha=card.gameObject.AddComponent<CanvasGroup>();alpha.alpha=0;
@@ -132,7 +151,7 @@ namespace Cubisc.Studio
         }
         void TemplateGuide(int i)
         {
-            var d=Dialog(T("节点模板")+"    /    "+TypeName(i),690,415);
+            var d=Dialog(T("教学案例")+"    /    "+TypeName(i),690,415);
             Box(d,26,77,112,112,Field,"rounded");
             Icon(d,"node"+types[i],50,101,64,colors[i]);
             Label(d,Description(i),163,65,491,63,18,White,true,TextAnchor.MiddleLeft,true);

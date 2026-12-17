@@ -1,4 +1,10 @@
 缺少项目、节点、变量、资产或分镜列表|Missing project data
+项目已更改或正在保存，请刷新后重试|The project has changed or is being saved. Refresh and try again.
+项目包含链接，请先移除链接再删除项目|Remove links in the project folder before deleting it.
+请选择同一层的剧情节点|Select story nodes on the same canvas.
+请保留主入口节点|Keep the main entry node.
+只能在同一项目内粘贴剧情节点|You can only paste nodes in the same project.
+子图资产不能循环引用|This would create a circular subgraph reference.
 ID 为空或重复|Missing or duplicate ID
 缺少资产|Missing asset
 资产类型应为|Expected media type
@@ -64,6 +70,13 @@ ID 为空或重复|Missing or duplicate ID
 项目内部版本无效|Invalid revision
 请输入整数|Enter an integer
 立绘间距应在 -1920 到 1920 之间|Portrait spacing must be between -1920 and 1920
+立绘 Y 偏移应在 -1080 到 1080 之间|Portrait Y offset must be between -1080 and 1080
+立绘动效无效|Invalid portrait animation
+立绘动效时长应在 0 到 60000 毫秒之间|Portrait animation duration must be between 0 and 60000 ms
+存档立绘动效无效|Invalid portrait animation in save
+缺少动画目标角色|Choose a portrait to animate
+立绘动画预设无效|Invalid portrait action
+只有翻转支持更换立绘|Only a flip can swap the portrait image
 缺少立绘列表|Missing cast list
 立绘不能为空|Missing portrait
 角色名为空或重复|Each portrait needs a unique name in this cast

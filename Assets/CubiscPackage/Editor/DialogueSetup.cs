@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Cubisc.Audio;
+using UnityEngine.Video;
 using Cubisc.Presentation;
 using Cubisc.Story;
 using Newtonsoft.Json;
@@ -42,7 +44,7 @@ namespace Cubisc.Transfer.Editor
                 !path.EndsWith("/project.json", StringComparison.Ordinal))
                 throw new InvalidDataException("请先用 Cubisc → Import Story Package 导入剧情，再选中生成的 project.json。");
 
-            // Resolve the selected revision and every image before touching the scene.
+            // Resolve the selected revision and all bindings before touching the scene.
             // Check the entire path from Assets, including any intermediate junctions.
             string jsonFile = StoryFiles.ResolveInside(Application.dataPath, path.Substring("Assets/".Length));
             if (!File.Exists(jsonFile)) throw new FileNotFoundException("找不到剧情文件 " + path);
@@ -58,12 +60,33 @@ namespace Cubisc.Transfer.Editor
             string assetFolder = path.Substring(0, path.LastIndexOf('/') + 1);
             var ids = new List<string>();
             var images = new List<Texture2D>();
+            var audioIds = new List<string>();
+            var audio = new List<AudioClip>();
+            var videoIds = new List<string>();
+            var video = new List<VideoClip>();
             foreach (var media in project.assets)
             {
-                if (!string.Equals(media.kind, "image", StringComparison.OrdinalIgnoreCase)) continue;
                 string assetPath = assetFolder + media.path;
                 string file = StoryFiles.ResolveInside(directory, media.path);
-                if (!File.Exists(file)) throw new FileNotFoundException($"缺少图片 {media.id}\n{assetPath}");
+                if (!File.Exists(file)) throw new FileNotFoundException($"缺少素材 {media.id}\n{assetPath}");
+                if (media.kind == "audio")
+                {
+                    var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath);
+                    if (!clip && CubiscSettings.Current.Backend == AudioBackend.UnityAudio)
+                        throw new InvalidDataException($"音频 {media.id} 无法解码，请转换为 WAV 或 Ogg Vorbis。\n{assetPath}");
+                    audioIds.Add(media.id);
+                    audio.Add(clip);
+                    continue;
+                }
+                if (media.kind == "video")
+                {
+                    var clip = AssetDatabase.LoadAssetAtPath<VideoClip>(assetPath);
+                    if (!clip) throw new InvalidDataException($"视频 {media.id} 未被导入为 VideoClip，请检查容器和编码。\n{assetPath}");
+                    videoIds.Add(media.id);
+                    video.Add(clip);
+                    continue;
+                }
+                if (media.kind != "image") continue;
                 var image = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
                 if (!image) throw new InvalidDataException($"图片 {media.id} 未被导入为 Texture2D，请检查导入设置。\n{assetPath}");
                 // Two distinct IDs may deliberately share one physical texture.
@@ -98,6 +121,14 @@ namespace Cubisc.Transfer.Editor
                 rect.offsetMin = rect.offsetMax = Vector2.zero;
                 var player = Undo.AddComponent<DialoguePlayer>(view);
                 player.Configure(json, ids.ToArray(), images.ToArray());
+                if (audio.Count > 0 || video.Count > 0 || project.boards.Count > 0)
+                {
+                    if (audio.Count > 0)
+                        Undo.AddComponent<GameAudio>(view).Configure(audioIds.ToArray(), audio.ToArray());
+                    var adapter = Undo.AddComponent<UnityDialogueMedia>(view);
+                    adapter.Configure(videoIds.ToArray(), video.ToArray());
+                    player.SetMedia(adapter);
+                }
                 EnsureEventSystem();
                 Undo.CollapseUndoOperations(group);
                 return player;

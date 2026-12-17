@@ -90,7 +90,7 @@ namespace Cubisc.Studio
                 if(tips.Length!=6)throw new InvalidOperationException("Missing transition guides");
                 var targetTip=tips.Single(t=>t.name==EffectName("Brush"));
                 targetTip.OnPointerEnter(new PointerEventData(EventSystem.current));
-                await UniTask.Delay(370,ignoreTimeScale:true);
+                await WaitForTooltip();
                 if(!helpCard||hintTitle!=phase+"    /    "+EffectName("Brush"))
                     throw new InvalidOperationException("Transition hover failed");
                 if(phase=="出场"&&capture!=null)await capture("Transitions");

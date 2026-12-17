@@ -35,7 +35,12 @@ namespace Cubisc.Story
         public string SceneAssetId => Scene.AssetId;
         public float SceneOpacity => Scene.Opacity;
         public int SceneElapsedMs => Scene.ElapsedMs;
-        public void TickScene(float deltaSeconds) => Scene.Tick(deltaSeconds);
+        public CastMotion Portraits { get; private set; } = new CastMotion();
+        public void TickScene(float deltaSeconds)
+        {
+            Scene.Tick(deltaSeconds);
+            Portraits.Tick(deltaSeconds);
+        }
         public Step Cast { get; private set; }
         public string Focus { get; private set; } = "";
         // Presentation owns the clocks and reports natural completion. Interruption
@@ -231,8 +236,12 @@ namespace Cubisc.Story
                     Scene.Change(step, project.ui);
                     return true;
                 case "SetCast":
+                    Portraits.Change(step, Focus);
                     Cast = step;
                     Focus = "";
+                    return true;
+                case "AnimatePortrait":
+                    Portraits.Play(step);
                     return true;
                 case "DialogVisibility":
                     DialogVisible = step.value != 0;
@@ -258,8 +267,14 @@ namespace Cubisc.Story
             for (int i = 0; i < stepIndex; i++)
             {
                 var earlier = Current.steps[i];
-                // Only the selected command can start a fade on direct rehearsal.
+                // Only the selected command can start an animation on direct rehearsal.
                 if (earlier?.op == "SetScene") { Scene = new SceneFade(earlier.assetId); continue; }
+                if (earlier?.op == "SetCast" || earlier?.op == "AnimatePortrait")
+                {
+                    StageInstruction(earlier);
+                    Portraits.Tick(61f);
+                    continue;
+                }
                 if (earlier == null || StageInstruction(earlier)) continue;
                 switch (earlier.op)
                 {
@@ -267,12 +282,19 @@ namespace Cubisc.Story
                     case "HideCG": VisualAssetId = ""; break;
                 }
             }
+            Portraits.SetFocus(Focus, true);
         }
 
         static bool Available(Option option, VariableSet values)
             => option != null && (string.IsNullOrEmpty(option.condition?.var) || Evaluate(option.condition, values));
 
         void Pump()
+        {
+            PumpUntilPause();
+            Portraits.SetFocus(Focus);
+        }
+
+        void PumpUntilPause()
         {
             Options.Clear();
             Step = null;

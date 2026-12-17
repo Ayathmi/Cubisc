@@ -93,6 +93,8 @@ namespace Cubisc.Story.Tests
             CheckCommand();
             CheckLayers();
             CheckDialogueStage();
+            CheckCastMotion();
+            CheckPortraitActions();
             CheckVariants();
             p.nodes.Add(new Node { id = "obsolete", type = "Call", next = "raincut" });
             Check(StoryGraph.Validate(p).Count>0,"obsolete reuse nodes are not valid");
@@ -119,7 +121,172 @@ namespace Cubisc.Story.Tests
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
 
-            return "Cubisc Story checks passed · typed variables, interpolation, ordered variants, scenes, portraits, focus, skins, nested folders, interruption, choices, groups, rollback, restore and backup";
+            return "Cubisc Story checks passed · typed variables, interpolation, ordered variants, scenes, portrait motion, focus, skins, nested folders, interruption, choices, groups, rollback, restore and backup";
+        }
+
+        static void CheckPortraitActions()
+        {
+            var p = StoryGraph.Sample();
+            foreach (string image in new[] { "normal", "smile" })
+                p.assets.Add(new Media { id = image, kind = "image", path = "assets/" + image + ".png" });
+            var steps = p.nodes.Find(n => n.id == "platform").steps;
+            steps.Clear();
+            const string name = "测试演员";
+            Step Act(string id, string preset, string swap = "")
+            {
+                var step = new Step { id = id, op = "AnimatePortrait", actorName = name,
+                    animation = preset, durationMs = 500, assetId = swap };
+                steps.Add(step);
+                return step;
+            }
+            void Say(string id, string speaker = "") => steps.Add(new Step { id = id, speaker = speaker, text = "Hello" });
+            steps.Add(new Step { id = "actors", op = "SetCast", cast = {
+                new Portrait { name = name, assetId = "normal", enter = "None" },
+                new Portrait { name = "乙", assetId = "normal", enter = "None" }
+            }});
+            Act("actor.jump", "Jump");
+            Act("left", "LeanLeft");
+            Say("animated", name);
+            Act("mirror", "Flip");
+            Say("reverse", "乙");
+            var swap = Act("swap", "Flip", "smile");
+            Say("changed");
+            Act("fall", "Fall");
+            Say("fallen");
+            Act("rise", "Stand");
+            Say("up");
+            Act("right", "LeanRight");
+            Say("tilt");
+            Act("reset", "Restore");
+            Say("ready");
+            Check(StoryGraph.Validate(p).Count == 0, "portrait actions fixture");
+            var row = new CastMotion(steps[0]);
+            row.Change(new Step { op = "SetCast", cast = {
+                new Portrait { name = name, assetId = "normal", state = "Inactive", enter = "None" },
+                new Portrait { name = "乙", assetId = "normal", enter = "None" }
+            }});
+            row.Tick(.09f);
+            Check(Math.Abs(row.Items[0].Activation - .5f) < .001f, "authored inactive transition");
+            row.SetFocus(name);
+            row.Tick(.09f);
+            Check(Math.Abs(row.Items[0].Activation - .75f) < .001f, "reverse focus from displayed intensity");
+            var run = new StoryRunner(p);
+            CastMotion.Item First() => run.Portraits.Items[0];
+            run.TickScene(.25f);
+            Check(run.Step.id == "animated" && First().Lift == 120 && First().Angle == 6.5f, "nonblocking independent actions");
+            var saved = run.Snapshot();
+            Check(!saved.Contains(name), "action tracks contain no character names");
+            bool rejected = false;
+            try { run.Restore(saved.Replace("actor.jump", "mirror")); }
+            catch (InvalidDataException) { rejected = true; }
+            Check(rejected && run.Snapshot() == saved, "mismatched action track rejected atomically");
+            run.Restore(saved);
+            run.TickScene(.25f);
+            Check(First().Lift == 0 && First().Angle == 13 && !run.Portraits.Playing, "jump restores height and retains lean");
+            run.Advance();
+            run.TickScene(.09f);
+            run.Restore(run.Snapshot());
+            Check(Math.Abs(First().Activation - .5f) < .001f, "restore during focus change");
+            run.TickScene(.41f);
+            Check(First().ScaleX == -1 && First().Activation == 0, "mirror, dim and hold");
+            run.Advance();
+            run.TickScene(.2f);
+            Check(First().ImageId == "normal", "flip retains original image until edge-on");
+            run.Restore(run.Snapshot());
+            run.TickScene(.05f);
+            Check(First().ScaleX == 0 && First().ImageId == "smile", "flip replaces artwork at midpoint");
+            run.TickScene(.25f);
+            run.Restore(run.Snapshot());
+            Check(First().ScaleX == 1 && First().ImageId == "smile", "swapped art persists");
+            run.Advance();
+            run.TickScene(.5f);
+            Check(First().Angle == -88, "fallen");
+            var direct = new StoryRunner(p, "platform", "fallen");
+            Check(direct.Portraits.Items[0].Angle == -88 && direct.Portraits.Items[0].ImageId == "smile",
+                "direct rehearsal settles prior actions");
+            foreach (var angle in new[] { 0, -13, 0 })
+            {
+                run.Advance();
+                run.TickScene(.5f);
+                Check(First().Angle == angle, "stand, lean right and restore");
+            }
+            swap.assetId = "missing";
+            Check(StoryGraph.Validate(p).Count != 0, "flip image must exist");
+            swap.assetId = "";
+            swap.actorName = "";
+            Check(StoryGraph.Validate(p).Count != 0, "portrait action requires target");
+            swap.actorName = name;
+            swap.animation = "undefined";
+            Check(StoryGraph.Validate(p).Count != 0, "portrait action requires known preset");
+        }
+
+        static void CheckCastMotion()
+        {
+            var p = StoryGraph.Sample();
+            foreach (string image in new[] { "normal", "smile", "guest" })
+                p.assets.Add(new Media { id = image, kind = "image", path = "assets/" + image + ".png" });
+            var first = new Step { id = "actors", op = "SetCast", cast = {
+                new Portrait { name = "客人", assetId = "normal", enter = "Left", enterMs = 500, offsetY = 130 }
+            }};
+            var second = new Step { id = "smiling", op = "SetCast", cast = {
+                new Portrait { name = "客人", assetId = "smile", enter = "None", exit = "Down", exitMs = 400, offsetY = 130 }
+            }};
+            var hidden = new Step { id = "switch", op = "SetCast", cast = {
+                new Portrait { name = "客人", assetId = "normal", state = "Hidden" },
+                new Portrait { name = "新客", assetId = "guest", enter = "Up", enterMs = 200, exit = "None", offsetY = -80 }
+            }};
+            var node = p.nodes.Single(n => n.id == "platform");
+            node.steps.Clear();
+            node.steps.AddRange(new[] { first, new Step { id = "hello", text = "好久不见" },
+                second, new Step { id = "smile", text = "请进", speaker = "客人" },
+                hidden, new Step { id = "switching", text = "欢迎光临" },
+                new Step { id = "clear.row", op = "SetCast" }, new Step { id = "empty", text = "再会" }
+            });
+            Check(StoryGraph.Validate(p).Count == 0, "valid portrait transitions");
+            var run = new StoryRunner(p);
+            CastMotion.Item Solo() => run.Portraits.Items.Single();
+            Check(Solo().X == -240 && Solo().Y == 130 && Solo().Opacity == 0, "offset with lateral entry");
+            run.TickScene(.25f);
+            run.Advance();
+            Check(Solo().Actor.assetId == "smile" && Solo().X == -120 && Solo().Opacity == .5f, "expression keeps entrance");
+            var halfway = run.Snapshot();
+            run.TickScene(.25f);
+            Check(Solo().Opacity == 1 && Solo().X == 0 && !run.Portraits.Playing, "settled entrance");
+            run.Advance();
+            run.TickScene(.1f);
+            var pair = run.Portraits.Items;
+            Check(pair.Count == 2 && pair[0].Exiting && pair[0].ExitLit && pair[0].Y == 105 &&
+                  pair[1].Y == 0 && pair[1].Opacity == .5f, "old exits while new enters");
+            string moving = run.Snapshot();
+            Check(!moving.Contains("客人") && !moving.Contains("新客"), "cast snapshot omits names");
+            run.TickScene(.3f);
+            Check(!run.Portraits.Playing && Solo().Y == -80 && Solo().Actor.assetId == "guest", "negative offset and exit removal");
+            run.Advance();
+            Check(run.Portraits.Items.Count == 0 && !run.Portraits.Playing, "instant clear");
+            run.Restore(moving);
+            Check(run.Portraits.Items[0].Y == 105 && run.Portraits.Items[1].Opacity == .5f, "simultaneous tracks restored");
+            foreach (var invalid in new[] { moving.Replace("\"smiling\"", "\"missing\""), moving.Replace("\"slot\": 0", "\"slot\": -1") })
+            {
+                bool rejected = false;
+                try { run.Restore(invalid); } catch (InvalidDataException) { rejected = true; }
+                Check(rejected && run.Snapshot() == moving, "reject stale transition atomically");
+            }
+            run.Restore(halfway);
+            run.Advance();
+            Check(run.Portraits.Items[0].Opacity == .5f && run.Portraits.Items[0].X == -120, "exit starts at current position");
+            var direct = new StoryRunner(p, node.id, "smile");
+            Check(!direct.Portraits.Playing && direct.Portraits.Items.Single().Y == 130, "settled direct entry");
+            var track = new CastMotion(second);
+            track.Change(null);
+            track.Tick(.2f);
+            track.Change(first);
+            Check(track.Items.Single().Y == 50 && track.Items[0].Opacity == .5f, "uninterrupted return during exit");
+            track.Tick(.5f);
+            Check(track.Items.Single().Y == 130 && !track.Playing, "return completes");
+            first.cast[0].offsetY = -1081;
+            first.cast[0].enterMs = 60001;
+            first.cast[0].exit = "missing";
+            Check(StoryGraph.Validate(p).Count >= 3, "validate offset, duration and preset");
         }
 
         static void CheckVariants()

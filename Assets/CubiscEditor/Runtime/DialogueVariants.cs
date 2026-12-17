@@ -15,7 +15,7 @@ namespace Cubisc.Studio
             Action<string> apply, bool multi = false)
         {
             int cursor = text?.Length ?? 0;
-            var field = Edit(parent, text, x, y, w - 41, h, s =>
+            var field = Edit(parent, text, x, y, w - (multi ? 82 : 41), h, s =>
             {
                 apply(s);
                 Commit(false);
@@ -26,9 +26,54 @@ namespace Cubisc.Studio
                 Pick(L("插入变量", "Insert variable"), P.variables.Select(v => v.id),
                     id => apply(field.text.Insert(cursor, "{" + VarName(id) + "}")), VariableLabel), "variable");
             insert.name = "Insert.Placeholder";
+            if (multi)
+            {
+                var help = Btn(parent,"?",x+w-76,y,35,36,()=>
+                {
+                    var panel = Dialog(L("富文本语法","Rich text syntax"), 810, 610);
+                    RichExamples(panel,24,68);
+                },size:17);
+                help.name = "Rich.Help";
+                BindTip(help,L("富文本语法","Rich text syntax"),L("查看标签写法和显示效果。","See markup and its rendered result."),"variable");
+            }
             BindTip(insert, L("插入变量", "Insert variable"),
                 L("在光标处插入变量。也可直接输入 {name} 引用变量 name，输入 {{name}} 显示原文 {name}。",
                     "Insert at the caret or type {name} to use the value of name. Type {{name}} to display the literal {name}."), "variable");
+        }
+
+        // Outlines and checkpoints are single-line UGUI labels. Keep the editable source untouched.
+        static string SpeechCaption(string value)
+        {
+            if (string.IsNullOrEmpty(value) || !value.Contains("<")) return value;
+            return System.Text.RegularExpressions.Regex.Replace(value.Replace("<br>", " "),
+                @"</?(?:b|i|u|s|color|size|mark|cspace|smallcaps|lowercase|uppercase|sub|sup|align|font|font-weight|link|style|alpha|indent|line-height|voffset|rotate|width|nobr|noparse|material|mspace|space|pos|margin|sprite)(?:[= ][^<>]*)?>|<#[a-f0-9]{3,8}>",
+                "", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        }
+
+        void RichExamples(RectTransform host, float x, float y)
+        {
+            Label(host,L("写法","Markup"),x,y,350,32,16,Teal,true);
+            Label(host,L("显示效果","Result"),x+410,y,330,32,16,Teal,true);
+            y+=42;
+            foreach (var example in new[]{
+                L("<b>重点</b>  <i>斜体</i>","<b>Bold</b>  <i>Italic</i>"),
+                L("<color=#6BE1DF>海风</color>","<color=#6BE1DF>Wind</color>"),
+                L("<size=125%>放大</size>","<size=125%>Larger</size>"),
+                L("<u>下划线</u>  <s>划掉</s>","<u>Underline</u>  <s>Strike</s>"),
+                L("<mark=#34878790>标记</mark>","<mark=#34878790>Mark</mark>"),
+                L("<cspace=5>慢慢读</cspace>","<cspace=5>Spaced</cspace>"),
+                L("第一行<br>第二行","First line<br>Second line")
+            })
+            {
+                Box(host,x,y,760,1,Line);
+                Label(host,example,x,y,394,52,16,White);
+                var rect=RectAt(host,"Example",x+410,y+11,332,57);
+                Cubisc.Presentation.DialogueTypeface.Body(rect,font,example,19,Color.white);
+                y+=55;
+            }
+            Label(host,L("标签可嵌套使用，例如 <b>{name}</b>。逐字打印时，点击一次显示整句，再次点击继续。",
+                "Nest tags such as <b>{name}</b>. Tap once to reveal the line, then again to continue."),
+                x,y+17,756,68,15,Muted,false,TextAnchor.UpperLeft,true);
         }
 
         IEnumerable<(Node source, Option option)> IncomingChoices(Node block) =>

@@ -26,7 +26,7 @@ namespace Cubisc.Studio
             if(output.HasValue)outputSockets[(RectTransform)g.transform]=output.Value;
             var rect=(RectTransform)g.transform;
             g.wheel=Wheel;
-            g.down=e=>{dragStart=Local(e);dragTool=Tool.None;ClearHints();};
+            g.down=e=>{cameraTween.Kill();dragStart=Local(e);dragTool=Tool.None;ClearHints();};
             g.click=e=>Guard(()=>{
                 if(e.button==ButtonId.Middle||dragTool!=Tool.None||modal)return;
                 var pt=Local(e);

@@ -34,6 +34,10 @@ namespace Cubisc.Story
     {
         public string name = "", assetId = "", state = "Active";
         public int height = 88; // Percentage of the stage height.
+        public int offsetY; // 1080-reference units, positive up from the normal baseline.
+        // Directions are the origin on entry and the destination on exit.
+        public string enter = "Fade", exit = "Fade";
+        public int enterMs = 300, exitMs = 300;
     }
 
     [Serializable]
@@ -125,6 +129,8 @@ namespace Cubisc.Story
         public int spacing;
         public bool followSpeaker = true;
         public string focus = ""; // Optional Say override, matched by portrait name.
+        // AnimatePortrait targets one visible actor by name. Flip may also set assetId.
+        public string actorName = "", animation = "";
         public int durationMs;
     }
 

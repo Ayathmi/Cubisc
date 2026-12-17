@@ -10,7 +10,13 @@ namespace Cubisc.Studio
 {
     public sealed partial class StudioApp
     {
-        void SaveAsSubgraphAsset(Node source,bool duplicate=false)
+        void NewInstance(Node instance)
+        {
+            var asset=P.subgraphs.First(a=>a.id==instance.prefabId);
+            AddSubgraphInstance(asset,new Vector2(instance.x+40,instance.y+196));
+        }
+
+        void SaveAsSubgraphAsset(Node source)
         {
             var name=Title(source);
             string proposed=name;
@@ -18,12 +24,9 @@ namespace Cubisc.Studio
                 proposed=name+" "+i;
             Ask(L("存为子图资产","Save as subgraph asset"),proposed,value=>{
                 var asset=StoryGraph.SaveSubgraph(P,source.id,value);
-                if(duplicate)AddSubgraphInstance(asset,new Vector2(source.x+40,source.y+196));
-                else
-                {
-                    Commit();
-                    Notify(L("已保存到资产库","Saved to asset library"));
-                }
+                subgraphsCollapsed=false;
+                Commit();
+                Notify(L("已保存到资产库","Saved to asset library"));
             });
         }
 
@@ -60,7 +63,7 @@ namespace Cubisc.Studio
                         Commit();
                     }),"undo");
             y+=44;
-            Btn(list,L("新建实例","New instance"),9,y,160,38,Duplicate,"add");
+            Btn(list,L("新建实例","New instance"),9,y,160,38,()=>NewInstance(instance),"add");
             Btn(list,L("解除关联","Detach"),176,y,159,38,()=>{
                 StoryGraph.DetachSubgraph(instance);
                 Commit();
@@ -128,12 +131,10 @@ namespace Cubisc.Studio
             if(cards.TryGetValue(created.id,out var card))TweenInCard(card,0);
         }
 
-        float DrawSubgraphAssets(RectTransform list,float width,float y)
+        float DrawSubgraphAssets(RectTransform list,float width,float y,List<SubgraphAsset> assets)
         {
-            foreach(var asset in P.subgraphs)
+            foreach(var asset in assets)
             {
-                if(!string.IsNullOrEmpty(filter)&&asset.name.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0&&
-                    asset.id.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
                 int count=P.nodes.Count(n=>n.prefabId==asset.id);
                 var card=Box(list,12,y,width,107,Tile,"rounded",true);
                 var header=Box(card,0,0,width,61,"00000000",null,true);

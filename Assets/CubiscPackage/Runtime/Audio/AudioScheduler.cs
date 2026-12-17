@@ -43,6 +43,13 @@ namespace Cubisc.Audio
         void Stop(int fadeMs);
     }
 
+    // Asynchronous file decoding must not satisfy an authored "Started" wait.
+    public interface IPlaybackVoice : IAudioVoice
+    {
+        bool Started { get; }
+        void Pause(bool paused);
+    }
+
     /// <summary>
     /// Main-thread scheduler. Each lane has one active voice, 64 pending items and a separate
     /// stop/preempt control path. A cancelled token stays effective after an Accepted reply.
@@ -55,7 +62,7 @@ namespace Cubisc.Audio
         readonly Channel[] lanes = { new Channel(), new Channel(), new Channel() };
         readonly Func<AudioLane, string, AudioSlice, IAudioVoice> start;
         readonly Queue<Request> ready = new Queue<Request>();
-        bool notifying, disposed;
+        bool notifying, disposed, paused;
         public string LastError { get; private set; }
 
         sealed class Request
@@ -102,6 +109,24 @@ namespace Cubisc.Audio
         public int Blocked(AudioLane lane) => lanes[(int)lane].Blocked.Count;
         public bool IsPlaying(AudioLane lane) => lanes[(int)lane].Current != null;
 
+        public void Pause(bool value)
+        {
+            if (paused == value || disposed) return;
+            paused = value;
+            foreach (var c in lanes)
+                if (c.Voice is IPlaybackVoice player) player.Pause(value);
+        }
+
+        public UniTask<AudioResult> PlayCue(string source, string lane, string policy, string wait,
+            int fadeMs, CancellationToken token, AudioSlice slice)
+        {
+            if (!Enum.TryParse(string.IsNullOrEmpty(lane) ? "SFX" : lane, true, out AudioLane channel) ||
+                !Enum.TryParse(string.IsNullOrEmpty(policy) ? "Queue" : policy, true, out AudioPolicy dispatch) ||
+                !Enum.TryParse(string.IsNullOrEmpty(wait) ? "Accepted" : wait, true, out AudioWait milestone))
+                return UniTask.FromResult(AudioResult.Failed);
+            return Play(source, channel, dispatch, milestone, fadeMs, token, slice);
+        }
+
         public UniTask<AudioResult> Play(string source, AudioLane lane = AudioLane.SFX,
             AudioPolicy policy = AudioPolicy.Queue, AudioWait wait = AudioWait.Accepted,
             int fadeMs = 0, CancellationToken token = default, AudioSlice slice = default)
@@ -134,7 +159,7 @@ namespace Cubisc.Audio
 
         public void Tick(float deltaSeconds)
         {
-            if (disposed) return;
+            if (disposed || paused) return;
             for (int i = 0; i < lanes.Length; ++i)
             {
                 var c = lanes[i];
@@ -150,10 +175,19 @@ namespace Cubisc.Audio
                     if (c.Current.Token.IsCancellationRequested) BeginStop(c, AudioResult.Cancelled, 0);
                     try
                     {
-                        if (c.Voice.Poll(deltaSeconds))
+                        bool finished = c.Voice.Poll(deltaSeconds);
+                        if (c.Current.Wait == AudioWait.Started && !c.Stopping.HasValue &&
+                            c.Voice is IPlaybackVoice playback && playback.Started)
+                            Reply(c.Current, AudioResult.Started);
+                        if (finished)
                             Finish(c, c.Stopping ?? AudioResult.Completed);
                         else if (c.Stopping.HasValue && !c.Faulted && (c.Timeout -= deltaSeconds) <= 0)
                             Isolate(c, "Audio stop timed out");
+                    }
+                    catch (Exception error) when (c.Voice is IPlaybackVoice playback && !playback.Started)
+                    {
+                        LastError = error.Message;
+                        Finish(c, AudioResult.Failed);
                     }
                     catch (Exception error)
                     {
@@ -192,7 +226,7 @@ namespace Cubisc.Audio
 
         void Advance(Channel c, AudioLane lane)
         {
-            if (c.Faulted) return;
+            if (c.Faulted || paused) return;
             while (c.Current == null && (c.Urgent != null || c.Pending.Count != 0))
             {
                 var r = c.Urgent ?? c.Pending.Dequeue();
@@ -208,7 +242,8 @@ namespace Cubisc.Audio
                     LastError = null;
                     c.Current = r;
                     if (r.Wait == AudioWait.Accepted) Reply(r, AudioResult.Accepted);
-                    if (r.Wait == AudioWait.Started) Reply(r, AudioResult.Started);
+                    if (r.Wait == AudioWait.Started && (!(c.Voice is IPlaybackVoice player) || player.Started))
+                        Reply(r, AudioResult.Started);
                 }
                 catch (Exception ex)
                 {

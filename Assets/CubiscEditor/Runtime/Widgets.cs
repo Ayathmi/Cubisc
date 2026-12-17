@@ -187,6 +187,11 @@ namespace Cubisc.Studio
             scroll=r.gameObject.AddComponent<ScrollRect>();scroll.content=holder;scroll.viewport=r;
             scroll.horizontal=false;scroll.vertical=true;scroll.scrollSensitivity=38;
             scroll.movementType=ScrollRect.MovementType.Clamped;
+            var background=C(Bg);
+            for(Transform parent=p;parent;parent=parent.parent)
+                if(parent.TryGetComponent<Image>(out var image)&&image.color.a>.95f)
+                {background=image.color;break;}
+            Cubisc.Presentation.ScrollFeather.Attach(scroll,background);
             return holder;
         }
         static void SetHeight(RectTransform r,float size) => r.sizeDelta=new Vector2(r.sizeDelta.x,Mathf.Max(size,r.parent.GetComponent<RectTransform>().rect.height));

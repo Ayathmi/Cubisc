@@ -1,7 +1,7 @@
 {
   "name": "Cubisc.Transfer.Editor",
   "rootNamespace": "Cubisc.Transfer.Editor",
-  "references": [ "Cubisc.Transfer", "Cubisc.Story", "Cubisc.Presentation", "UnityEngine.UI" ],
+  "references": [ "Cubisc.Transfer", "Cubisc.Story", "Cubisc.Presentation", "Cubisc.Audio", "UnityEngine.UI" ],
   "includePlatforms": [ "Editor" ],
   "overrideReferences": true,
   "precompiledReferences": [ "Newtonsoft.Json.dll" ]

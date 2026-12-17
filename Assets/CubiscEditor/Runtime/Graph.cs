@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using Cubisc.Motion;
 using Cubisc.Story;
 using Cysharp.Threading.Tasks;
 using Newtonsoft.Json;
@@ -18,7 +19,7 @@ namespace Cubisc.Studio
         float Left=>collapsed?63:330;
         float WorkWidth=>viewW-(current!=""&&!inspectorHidden?Right+26:0);
         bool collapsed,inspectorHidden,branchView;
-        void ResetGraph(){inspectorHidden=collapsed=false;CancelCable();ClearHints();}
+        void ResetGraph(){inspectorHidden=collapsed=mediaCollapsed=subgraphsCollapsed=false;CancelCable();ClearHints();}
         RectTransform viewport,board,sidebar,detail,map,tools;
         Text status,zoomText,hint;
         RawImage grid;
@@ -74,15 +75,15 @@ namespace Cubisc.Studio
             Label(d,P.projectId,142,174,410,40,14);
             Btn(d,T("取消"),342,228,98,40,Dismiss);
             Btn(d,T("应用"),452,228,104,40,()=>{
-                string text=version.text.Trim();
-                if(string.IsNullOrWhiteSpace(title.text)||text.Length>72||text.Any(char.IsControl))
-                {Notify(T("请填写标题，版本标签最多 72 个字符"),true);return;}
-                P.title=title.text.Trim();P.contentVersion=text==""?"1.0.0":text;
+                if(string.IsNullOrWhiteSpace(title.text))
+                {Notify(T("项目名称不能为空"),true);return;}
+                P.title=title.text.Trim();P.contentVersion=version.text;
                 Dismiss();Commit(false);EditorPage();
             },null,Accent);
         }
         void EditorPage()
         {
+            cameraTween.Kill();sidebarTween.Kill();
             ClearHints();Clear(page);CancelCable();
             viewW=W-Left;viewH=H-102;
             Box(page,0,0,W,H,Bg);
@@ -99,7 +100,7 @@ namespace Cubisc.Studio
             Tool(82,"home",T("项目主页"),ReturnHome);
             var title=Label(bar,P.title,136,9,Mathf.Min(505,W-1010),46,18,White,true);
             float after=150+Mathf.Min(title.preferredWidth,title.rectTransform.rect.width);
-            Btn(bar,P.contentVersion,after,17,108,31,ProjectSettingsDialog,null,Tile,Muted,13);
+            Label(bar,P.contentVersion,after,17,108,31,13,Muted,false,TextAnchor.MiddleCenter).name="Project.Version";
             Tool(after+118,"tune",T("项目设置"),ProjectSettingsDialog);
             status=Label(bar,dirty?T("保存中…"):"",after+169,10,104,46,13,Muted);
             Tool(W-592,"undo",L("撤销   Ctrl+Z","Undo   Ctrl+Z"),()=>History(false));
@@ -119,13 +120,14 @@ namespace Cubisc.Studio
             for(int i=0;i<sections.Length;i++)
             {
                 var s=sections[i];bool active=s==section;
-                Btn(rail,"",9,16+i*75,44,40,()=>{bool before=collapsed;collapsed=s==section&&!collapsed;section=s;filter="";EditorPage();if(!collapsed)SlideSidebar(before);},glyph[i],active&&!collapsed?Accent:Panel,active?White:Muted);
+                Btn(rail,"",9,16+i*75,44,40,()=>{filter="";ToggleSidebar(s);},glyph[i],active&&!collapsed?Accent:Panel,active?White:Muted);
                 Label(rail,captions[i],0,55+i*75,62,24,12,active?White:Muted,false,TextAnchor.MiddleCenter);
             }
-            Btn(rail,"",10,viewH-106,42,38,()=>{collapsed=!collapsed;EditorPage();if(!collapsed)SlideSidebar(true);},"fold");
+            Btn(rail,"",10,viewH-106,42,38,()=>ToggleSidebar(section),"fold");
             Btn(rail,"?",10,viewH-56,42,38,Help);
             Box(page,62,66,1,viewH,Line);
             sidebar=Box(page,63,66,267,viewH,"1D1D1D",null,true);sidebar.gameObject.SetActive(!collapsed);
+            rail.SetAsLastSibling();
             viewport=Box(page,Left,66,viewW,viewH,"131313",null,true);
             viewport.gameObject.AddComponent<RectMask2D>();
             grid=RectAt(viewport,"Dot grid",0,0,viewW,viewH).gameObject.AddComponent<RawImage>();
@@ -150,28 +152,41 @@ namespace Cubisc.Studio
             RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport,e.position,null,out var local);
             return new Vector2(local.x,-local.y);
         }
-        void Wheel(PointerEventData e)=>ZoomAt(Local(e),e.scrollDelta.y>0?1.12f:.89f);
-        void ZoomAt(Vector2 pivot,float by)
+        TweenHandle cameraTween;
+        void Wheel(PointerEventData e)=>ZoomAt(Local(e),e.scrollDelta.y>0?1.12f:.89f,false);
+        void ZoomAt(Vector2 pivot,float by,bool animate=true)
         {
             var z=Mathf.Clamp(zoom*by,.24f,2f);
-            pan=pivot-(pivot-pan)*(z/zoom);zoom=z;TransformGraph();
+            MoveCamera(pivot-(pivot-pan)*(z/zoom),z,animate);
         }
-        public void Fit()
+        public void Fit()=>FitGraph(true);
+        void FitGraph(bool animate)
         {
-            if(cards.Count==0){pan=new Vector2(60,150);zoom=1;TransformGraph();return;}
+            if(cards.Count==0){MoveCamera(new Vector2(60,150),1,animate);return;}
             float left=cards.Keys.Min(id=>N(id).x),top=cards.Keys.Min(id=>N(id).y);
             float width=cards.Keys.Max(id=>N(id).x)+CW-left;
             float height=cards.Max(kv=>N(kv.Key).y+kv.Value.sizeDelta.y)-top;
-            zoom=Mathf.Clamp(Mathf.Min((WorkWidth-82)/width,(viewH-185)/height),.24f,1.1f);
-            pan=new Vector2(WorkWidth*.5f,viewH*.46f)-zoom*new Vector2(left+width/2,top+height/2);
-            TransformGraph();
+            float z=Mathf.Clamp(Mathf.Min((WorkWidth-82)/width,(viewH-185)/height),.24f,1.1f);
+            MoveCamera(new Vector2(WorkWidth*.5f,viewH*.46f)-z*new Vector2(left+width/2,top+height/2),z,animate);
+        }
+        void MoveCamera(Vector2 position,float scaleTo,bool animate=true)
+        {
+            cameraTween.Kill();
+            var end=new Vector4(position.x,position.y,scaleTo,0);
+            var start=new Vector4(pan.x,pan.y,zoom,0);
+            if(!animate||start==end){ApplyCamera(end);return;}
+            cameraTween=Tween.To(start,end,.29f,ApplyCamera,Ease.InOutCubic,viewport);
+        }
+        void ApplyCamera(Vector4 value)
+        {
+            pan=new Vector2(value.x,value.y);zoom=value.z;TransformGraph();
         }
         void TransformGraph()
         {
             board.localScale=Vector3.one*zoom;
             board.anchoredPosition=new Vector2(pan.x,-pan.y);
             float cell=24*zoom;if(cell<13)cell*=2;
-            grid.uvRect=new Rect(-pan.x/cell,(pan.y-viewH)/cell,viewW/cell,viewH/cell);
+            grid.uvRect=new Rect(-pan.x/cell,(pan.y-viewH)/cell,viewport.sizeDelta.x/cell,viewH/cell);
             if(zoomText)zoomText.text=Mathf.RoundToInt(zoom*100)+"%";
         }
         void RefreshGraph()

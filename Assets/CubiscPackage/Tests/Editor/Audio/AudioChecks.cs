@@ -16,6 +16,23 @@ namespace Cubisc.Audio.Tests
             public void Dispose() => Disposed = true;
         }
 
+        sealed class LoadingVoice : IPlaybackVoice
+        {
+            public bool Started { get; private set; }
+            public bool Paused, Stopped, Disposed, Fail;
+            public int Polls;
+            public bool Poll(float deltaSeconds)
+            {
+                if (Stopped) return true;
+                if (Fail) throw new InvalidOperationException("decode error");
+                Started = ++Polls >= 2;
+                return false;
+            }
+            public void Pause(bool paused) => Paused = paused;
+            public void Stop(int fadeMs) => Stopped = true;
+            public void Dispose() => Disposed = true;
+        }
+
         static void Require(bool ok, string label)
         {
             if (!ok) throw new InvalidOperationException("Audio scheduler: " + label);
@@ -29,6 +46,7 @@ namespace Cubisc.Audio.Tests
         public static string Run()
         {
             CheckCuts();
+            CheckAsyncStart();
             var started = new List<string>();
             var voices = new Dictionary<string, Voice>();
             using var queue = new AudioScheduler((lane, id) =>
@@ -109,7 +127,37 @@ namespace Cubisc.Audio.Tests
             queue.Tick(0);
             Require(voices["stalled"].Disposed, "late cleanup");
             Expect(queue.Play("next"), AudioResult.Accepted);
-            return "Audio OK: 3 x 64, cuts and envelope, FIFO, backpressure, preempt, supersede, cancel, error, timeout";
+            return "Audio OK: 3 x 64, cuts and envelope, async start, pause, decode recovery, FIFO, backpressure, preempt, supersede, cancel, error, timeout";
+        }
+
+        static void CheckAsyncStart()
+        {
+            LoadingVoice current = null;
+            using var queue = new AudioScheduler((lane, source, slice) =>
+                current = new LoadingVoice { Fail = source == "bad" });
+            var task = queue.PlayCue("music", "Music", "Queue", "Started", 0, default, default);
+            Require(!task.GetAwaiter().IsCompleted, "decoder must signal start");
+            queue.Tick(0);
+            queue.Pause(true);
+            queue.Tick(1);
+            Require(current.Paused && current.Polls == 1 && !task.GetAwaiter().IsCompleted, "paused during decode");
+            queue.Pause(false);
+            queue.Tick(0);
+            Expect(task, AudioResult.Started);
+            var first = current;
+            var loading = queue.Play("loading", AudioLane.Music, AudioPolicy.Preempt, AudioWait.Started);
+            queue.Tick(0);
+            Require(first.Stopped && first.Disposed && !loading.GetAwaiter().IsCompleted, "replace once stopped");
+            queue.StopAll();
+            queue.Tick(0);
+            Expect(loading, AudioResult.Cancelled);
+            var broken = queue.Play("bad", AudioLane.Music, wait: AudioWait.Ended);
+            queue.Tick(0);
+            Expect(broken, AudioResult.Failed);
+            Require(current.Disposed && queue.LastError == "decode error", "failed load releases lane");
+            Expect(queue.Play("next", AudioLane.Music), AudioResult.Accepted);
+            Require(!current.Disposed && queue.LastError == null, "reuse failed decode lane");
+            Expect(queue.PlayCue("bad lane", "All", "Queue", "Accepted", 0, default, default), AudioResult.Failed);
         }
 
         static void CheckCuts()

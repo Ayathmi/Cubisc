@@ -82,7 +82,7 @@ namespace Cubisc.Story
             return true;
         }
 
-        public ReadAction Tick(float delta)
+        public ReadAction Tick(float delta, int renderedCharacters = -1)
         {
             if (Mode == ReadMode.Manual) return ReadAction.None;
             elapsed += Math.Max(0f, delta);
@@ -96,7 +96,7 @@ namespace Cubisc.Story
             if (Runner.Options.Count > 0 || Runner.Ended) { SetMode(ReadMode.Manual); return ReadAction.None; }
             if (Mode == ReadMode.Auto && Runner.Step?.op != "Say") return ReadAction.None;
             float delay = Mode == ReadMode.Auto
-                ? Math.Max(.1f, AutoSeconds + (Runner.SpeechText?.Length ?? 0) * SecondsPerCharacter)
+                ? Math.Max(.1f, AutoSeconds + (renderedCharacters >= 0 ? renderedCharacters : Runner.SpeechText?.Length ?? 0) * SecondsPerCharacter)
                 : Math.Max(.04f, FastSeconds);
             if (elapsed < delay) return ReadAction.None;
             elapsed = 0;

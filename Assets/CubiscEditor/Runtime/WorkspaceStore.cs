@@ -196,6 +196,34 @@ namespace Cubisc.Studio
             return p;
         }
 
+        public void DeleteProject(string folder, string projectId, long revision)
+        {
+            lock (Commit)
+            {
+                // The Home list may be stale. Only remove the direct child confirmed by the user.
+                string directory = DirectoryOf(folder);
+                var project = Open(folder);
+                if (project.projectId != projectId || project.revisionId != revision ||
+                    File.Exists(Resolve(folder, ".cubisc-save-lock")))
+                    throw new IOException("项目已更改或正在保存，请刷新后重试");
+
+                // Preflight before deleting anything. Never descend into a junction or symlink.
+                var pending = new Stack<string>();
+                pending.Push(directory);
+                while (pending.Count > 0)
+                {
+                    foreach (string path in Directory.EnumerateFileSystemEntries(pending.Pop()))
+                    {
+                        var attributes = File.GetAttributes(path);
+                        if ((attributes & FileAttributes.ReparsePoint) != 0)
+                            throw new InvalidDataException("项目包含链接，请先移除链接再删除项目");
+                        if ((attributes & FileAttributes.Directory) != 0) pending.Push(path);
+                    }
+                }
+                Directory.Delete(directory, true);
+            }
+        }
+
         static string Hash(Stream stream)
         {
             using (var sha = SHA256.Create())

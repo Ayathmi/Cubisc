@@ -78,14 +78,14 @@ namespace Cubisc.Studio
                 var buttons=popup.GetComponentsInChildren<Button>().Where(b=>b.name.StartsWith("Insert.")).ToArray();
                 Require(buttons.Length==Ops.Length && buttons.All(b=>b.GetComponent<TipTarget>()),"command tips");
                 buttons.First(b=>b.name=="Insert.StopStoryboard").GetComponent<TipTarget>().OnPointerEnter(new PointerEventData(EventSystem.current));
-                await UniTask.Delay(340,ignoreTimeScale:true);
+                await WaitForTooltip();
                 Require(helpCard,"command tooltip visible");
                 await capture("CommandPicker");
                 Dismiss();
                 Preview(id);
                 await UniTask.NextFrame();
                 Require(preview.Step?.id=="hold" && activeBoard!=null && preview.BackgroundBoard!=null,"background cue");
-                Advance();
+                dialogue.FinishTyping();Advance();
                 Require(preview.Step?.id=="after" && activeBoard==null && boardSound==null && preview.BackgroundBoard==null,"interrupt cue");
                 Dismiss();
                 string[] args=Environment.GetCommandLineArgs();
@@ -110,10 +110,10 @@ namespace Cubisc.Studio
                     while(!film.enabled && Time.realtimeSinceStartup<deadline)await UniTask.NextFrame();
                     Require(preview.Step?.id=="one" && backdrop.enabled && player && film.enabled,"movie decoded behind dialogue");
                     var live=player;
-                    Advance();
+                    dialogue.FinishTyping();Advance();
                     Require(preview.Step?.id=="two" && !backdrop.enabled && player==live,"persistent video across CG hide");
                     await UniTask.NextFrame();
-                    Advance();
+                    dialogue.FinishTyping();Advance();
                     Require(preview.Step?.id=="three" && !player && preview.BackgroundVideo==null,"interrupt video");
                 }
                 Debug.Log("CUBISC_COMMAND_LAYERS_PASS");

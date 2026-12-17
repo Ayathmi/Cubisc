@@ -36,6 +36,7 @@ namespace Cubisc.Presentation
         DialogueControls controls;
         DialogueStage view;
         RectTransform root, surface, mediaLayer;
+        RawImage cg;
         Text notice;
         Font generated;
         Vector2 size;
@@ -47,6 +48,7 @@ namespace Cubisc.Presentation
         public DialoguePlayback Playback { get; private set; }
         public StoryRunner Runner => Playback?.Runner;
         public bool MenuOpen => controls?.IsOpen==true;
+        public bool Typing => view?.Typing == true;
         public event Action Finished;
 
         public void Configure(TextAsset json, string[] ids, Texture2D[] textures)
@@ -54,6 +56,13 @@ namespace Cubisc.Presentation
             if(!json || ids==null || textures==null || ids.Length!=textures.Length)
                 throw new ArgumentException("Invalid dialogue assets");
             projectJson=json; imageIds=ids; images=textures;
+        }
+
+        public void SetMedia(MonoBehaviour adapter)
+        {
+            if (adapter && adapter is not IDialogueMedia) throw new ArgumentException(nameof(adapter));
+            if (Playback != null) throw new InvalidOperationException("Bind media before Play");
+            mediaAdapter = adapter;
         }
 
         void Start()
@@ -91,12 +100,14 @@ namespace Cubisc.Presentation
             {
                 mediaLayer=DialogueControls.Rect(root,"Media",0,0,0,0);
             }
+            if (mediaAdapter is UnityDialogueMedia unity) unity.Bind(this, story, loader);
             Show(false);
         }
 
         public void Advance()
         {
             if(Playback==null||MenuOpen||Runner.Options.Count!=0)return;
+            if(view.FinishTyping())return;
             Playback.SetMode(ReadMode.Manual);
             if(Runner.Ended){Finished?.Invoke();return;}
             Next();
@@ -142,7 +153,7 @@ namespace Cubisc.Presentation
             clock=Runner.ElapsedMs;
             duration=Runner.Step?.op switch {
                 "Wait"=>Runner.Step.durationMs,
-                "PlayStoryboard"=>project.boards.Find(b=>b.id==Runner.Step.boardId)?.durationMs??0,
+                "PlayStoryboard" when mediaAdapter is not UnityDialogueMedia =>project.boards.Find(b=>b.id==Runner.Step.boardId)?.durationMs??0,
                 _=>0
             };
             Playback.Record();
@@ -152,7 +163,7 @@ namespace Cubisc.Presentation
                 Notify(L("未接入演出播放器","No media adapter"));
         }
 
-        void Draw()
+        void Draw(int visible = 0)
         {
             rendered=Time.frameCount;
             size=root.rect.size;
@@ -172,17 +183,9 @@ namespace Cubisc.Presentation
             tap.onClick.AddListener(Advance);
             view=new DialogueStage(stage,project.ui,loader,font);
             view.DrawScene(Runner);
-            if(!string.IsNullOrEmpty(Runner.VisualAssetId))
-            {
-                var texture=loader?.Invoke(Runner.VisualAssetId);
-                if(texture)
-                {
-                    float fit=Mathf.Min(size.x/texture.width,h/texture.height);
-                    var cg=DialogueControls.Rect(stage,"CG",(size.x-texture.width*fit)/2,(h-texture.height*fit)/2,
-                        texture.width*fit,texture.height*fit).gameObject.AddComponent<RawImage>();
-                    cg.texture=texture;cg.raycastTarget=false;
-                }
-            }
+            cg = DialogueControls.Rect(stage,"CG",0,0,size.x,h).gameObject.AddComponent<RawImage>();
+            cg.raycastTarget = false;
+            SyncBackdrop(false);
             mediaLayer.SetParent(stage,false);
             mediaLayer.sizeDelta=stage.sizeDelta;
             if(Runner.Error.Length>0)view.Speak(L("错误","Error"),Runner.Error,Advance);
@@ -190,14 +193,24 @@ namespace Cubisc.Presentation
             else if(Runner.Options.Count!=0)view.Options(Runner,Choose);
             else if(Runner.DialogVisible && (Runner.Step?.op=="Say" || Runner.Step?.op=="PlayStoryboard") &&
                     Runner.LastSpeech != null)
-                view.Speak(string.IsNullOrEmpty(Runner.SpeechSpeaker)?L("旁白","Narrator"):Runner.SpeechSpeaker,Runner.SpeechText,Advance);
+                view.Speak(Runner.SpeechSpeaker,Runner.SpeechText,Advance);
+            if (visible > 0) view.ResumeText(visible);
+            if (Runner.Step?.op=="PlayStoryboard" || Runner.Error.Length>0) view.FinishTyping();
             controls=new DialogueControls(surface,font,Playback,english,Restore,
                 pause=>Media?.Pause(pause),Notify,saves,project);
             float width=1436*unit;
             controls.DrawBar((size.x-width)/2,h+9*unit,width,48*unit);
         }
 
-        void Notify(string message)
+        internal void SyncBackdrop(bool hidden)
+        {
+            if (!cg) return;
+            cg.texture = string.IsNullOrEmpty(Runner.VisualAssetId) ? null : loader?.Invoke(Runner.VisualAssetId);
+            cg.enabled = cg.texture && !hidden;
+            if (cg.enabled) StageFraming.Extent(cg, cg.texture, cg.rectTransform.rect.size, true);
+        }
+
+        internal void Notify(string message)
         {
             if(!notice)
             {
@@ -217,11 +230,12 @@ namespace Cubisc.Presentation
             if (Playback==null || rendered==Time.frameCount)return;
             if (size!=root.rect.size)
             {
-                controls?.Close();Draw();return;
+                controls?.Close();Draw(view.VisibleCharacters);return;
             }
             if(MenuOpen)return;
             view.TickScene(Time.unscaledDeltaTime);
-            switch(Playback.Tick(Time.unscaledDeltaTime))
+            view.TickText(Time.unscaledDeltaTime,Playback.Mode==ReadMode.FastForward);
+            switch(Playback.Tick(Time.unscaledDeltaTime,view.CharacterCount))
             {
                 case ReadAction.Restored:Restore();return;
                 case ReadAction.Advance:Next();return;

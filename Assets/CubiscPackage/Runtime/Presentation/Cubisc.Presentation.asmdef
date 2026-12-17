@@ -1,7 +1,7 @@
 {
   "name": "Cubisc.Presentation",
   "rootNamespace": "Cubisc.Presentation",
-  "references": [ "Cubisc.Story", "UnityEngine.UI" ],
+  "references": ["Unity.TextMeshPro", "Cubisc.Audio", "UniTask",  "Cubisc.Story", "UnityEngine.UI" ],
   "overrideReferences": true,
   "precompiledReferences": [ "Newtonsoft.Json.dll" ]
 }

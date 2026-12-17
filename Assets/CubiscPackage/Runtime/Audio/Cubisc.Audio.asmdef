@@ -1,6 +1,5 @@
 {
     "name": "Cubisc.Audio",
     "rootNamespace": "Cubisc.Audio",
-    "references": ["UniTask"],
-    "noEngineReferences": true
+    "references": ["UniTask"]
 }
