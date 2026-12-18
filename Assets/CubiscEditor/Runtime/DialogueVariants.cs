@@ -23,8 +23,8 @@ namespace Cubisc.Studio
             }, hint, multi);
             field.onEndEdit.AddListener(value => cursor = Mathf.Clamp(field.caretPosition, 0, value.Length));
             var insert = Btn(parent, "", x + w - 35, y, 35, 36, () =>
-                Pick(L("插入变量", "Insert variable"), P.variables.Select(v => v.id),
-                    id => apply(field.text.Insert(cursor, "{" + VarName(id) + "}")), VariableLabel), "variable");
+                PickVariable(L("插入变量", "Insert variable"), "",
+                    id => apply(field.text.Insert(cursor, "{" + VarName(id) + "}"))), "variable");
             insert.name = "Insert.Placeholder";
             if (multi)
             {
@@ -88,32 +88,20 @@ namespace Cubisc.Studio
 
         void AddVariant(Node block, Step line, float top)
         {
-            var entries = new List<(string, Action)>();
             void Add(DialogueVariant variant)
             {
                 variant.id = ID();
                 variant.text = line.text;
                 line.variants.Add(variant);
                 commandOffset = Math.Max(0, top - 36);
-                Commit();
             }
-            foreach (var (source, option) in IncomingChoices(block))
-                entries.Add((L("选项", "Choice") + "  ·  " + ChoiceName(source, option),
-                    () => Add(new DialogueVariant { nodeId = source.id, optionId = option.id })));
-            foreach (var variable in P.variables)
-                entries.Add((L("变量", "Variable") + "  ·  " + VariableLabel(variable.id), () =>
-                {
-                    var variant = new DialogueVariant();
-                    SetOperand(variant.condition, variable.id);
-                    Add(variant);
-                }));
-            if (entries.Count == 0)
+            PickVariable(L("选择触发条件", "Choose a trigger"), "", id =>
             {
-                Notify(L("先将选择分支的选项连到此段落，或新建一个剧情变量。",
-                    "Connect a choice to this block or create a story variable first."));
-                return;
-            }
-            Menu(L("选择触发条件", "Choose a trigger"), entries);
+                var variant = new DialogueVariant();
+                SetOperand(variant.condition, id);
+                Add(variant);
+            }, trigger: block, applyChoice: (source, option) =>
+                Add(new DialogueVariant { nodeId = source.id, optionId = option.id }));
         }
 
         void VariantOption(Node block, DialogueVariant rule)

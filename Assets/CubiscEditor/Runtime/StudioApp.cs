@@ -20,7 +20,7 @@ namespace Cubisc.Studio
     [DisallowMultipleComponent]
     public sealed partial class StudioApp : MonoBehaviour
     {
-        public const string StudioVersion = "0.4.3";
+        public const string StudioVersion = "0.4.4";
         sealed class Desk {public string page;}
         readonly struct Navigate { public readonly string name; public Navigate(string n){ name=n; } }
         readonly struct Notice { public readonly string text; public readonly bool error; public Notice(string s,bool e){text=s;error=e;} }
@@ -32,12 +32,12 @@ namespace Cubisc.Studio
         StoryProject P=>Project;
         RectTransform page, popup, toast, root;
         Canvas canvas;
-        float W,H, scale, toastUntil,saveTime;
+        float W,H, scale, toastUntil;
         int lastWidth,lastHeight;
         string folder, pageName="home",section="graph",group="", current="",filter="";
         bool dirty,modal,busy;
         readonly List<string> undo=new List<string>(),redo=new List<string>();
-        string baseline;
+        string baseline, savedState;
         readonly HashSet<string> selected=new HashSet<string>();
         Node N(string id)=>P?.nodes.Find(n=>n.id==id);
         Node Focused=>N(current);
@@ -53,6 +53,7 @@ namespace Cubisc.Studio
         void Awake()
         {
             Instance=this;
+            Application.wantsToQuit += WantsToQuit;
             Application.runInBackground=true;
             LoadStrings();
             font=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","SimHei","Arial"},18);
@@ -116,7 +117,11 @@ namespace Cubisc.Studio
                 Resize(); if(!modal)Redraw();
             }
             if(toastUntil>0&&Time.unscaledTime>=toastUntil){Clear(toast);toastUntil=0;}
-            if(dirty&&Time.unscaledTime>saveTime) Guard(Save);
+            if(leavePrompt)
+            {
+                if(Keyboard.current?.escapeKey.wasPressedThisFrame==true)CancelLeave();
+                return;
+            }
             if(preview!=null)UpdatePreview();
             UpdateGraphHints();
             if(UpdateTimeline())return;
@@ -148,8 +153,8 @@ namespace Cubisc.Studio
                     if(k.gKey.wasPressedThisFrame){if(k.shiftKey.isPressed)Ungroup();else Pack();}
                     if(k.cKey.wasPressedThisFrame)CopySelection();
                     if(k.vKey.wasPressedThisFrame)PasteSelection();
-                    if(k.dKey.wasPressedThisFrame&&k.shiftKey.isPressed)Duplicate();
-                    else if(k.dKey.wasPressedThisFrame||k.xKey.wasPressedThisFrame)CutSelection();
+                    if(!k.shiftKey.isPressed&&k.dKey.wasPressedThisFrame)Duplicate();
+                    if(!k.shiftKey.isPressed&&k.xKey.wasPressedThisFrame)CutSelection();
                 }
                 else if(k.fKey.wasPressedThisFrame)Fit();
                 else if(k.deleteKey.wasPressedThisFrame)DeleteSelection();
@@ -162,13 +167,12 @@ namespace Cubisc.Studio
             if(P==null)return;
             var field=EventSystem.current?.currentSelectedGameObject;
             if(field && field.TryGetComponent<InputField>(out var f) && f.isFocused)f.DeactivateInputField();
-            if(dirty)Guard(Save);
         }
         void OnApplicationFocus(bool focus){if(!focus)FlushEdits();}
-        void OnApplicationQuit()=>FlushEdits();
         void OnDestroy()
         {
-            StopPreview();if(dirty)try{Save();}catch(Exception e){Debug.LogError(e.Message);}
+            Application.wantsToQuit -= WantsToQuit;
+            StopPreview();
             scope?.Dispose();ReleaseStrings();
             foreach(var s in sprites.Values)if(s)Destroy(s);
             ReleaseImages();
@@ -177,17 +181,21 @@ namespace Cubisc.Studio
         void Save()
         {
             if(P==null)return;
-            saveTime=Time.unscaledTime+10;
             store.Save(folder,P);
-            dirty=false;if(status)status.text="";
+            savedState=baseline=EditSnapshot(P);
+            UpdateSaveStatus();
+        }
+        void UpdateSaveStatus()
+        {
+            dirty=baseline!=savedState;
+            if(status)status.text=dirty?L("未保存","Unsaved"):"";
         }
         void Commit(bool repaint=true)
         {
             string state=EditSnapshot(P);
             if(state==baseline)return;
             undo.Add(baseline);if(undo.Count>80)undo.RemoveAt(0);redo.Clear();
-            baseline=state;dirty=true;saveTime=Time.unscaledTime+.8f;
-            if(status)status.text=T("保存中…");
+            baseline=state;UpdateSaveStatus();
             if(repaint)RefreshGraph();
         }
         void History(bool forward,bool repaint=true)
@@ -197,7 +205,7 @@ namespace Cubisc.Studio
             to.Add(baseline);baseline=from[from.Count-1];from.RemoveAt(from.Count-1);
             long last=P.revisionId;
             Project=JsonConvert.DeserializeObject<StoryProject>(baseline);P.revisionId=last;
-            dirty=true;saveTime=Time.unscaledTime+.4f;
+            UpdateSaveStatus();
             if(N(group)==null)group="";
             SelectOnly(N(current)?.id??"");
             if(repaint)EditorPage();
@@ -275,7 +283,7 @@ namespace Cubisc.Studio
             ReleaseImages();
             graphClipboard=null;ResetGraph();
             Project=loaded;folder=dir;undo.Clear();redo.Clear();dirty=false;filter="";group="";section="graph";
-            baseline=EditSnapshot(P);SelectOnly(P.nodes.FirstOrDefault(n=>n.type=="Block"&&n.parent=="")?.id??P.entry);
+            savedState=baseline=EditSnapshot(P);SelectOnly(P.nodes.FirstOrDefault(n=>n.type=="Block"&&n.parent=="")?.id??P.entry);
             Go("editor");FitGraph(false);Appear(page,7);
             if(zoom<.82f && Focused!=null && cards.ContainsKey(current))
             {
@@ -286,7 +294,14 @@ namespace Cubisc.Studio
         }
         void ReturnHome()
         {
-            FlushEdits();if(dirty)return;
+            FlushEdits();
+            if(dirty){AskBeforeLeaving(false);return;}
+            CloseProject();
+        }
+        void CloseProject()
+        {
+            dirty=false;baseline=savedState=null;
+            undo.Clear();redo.Clear();
             graphClipboard=null;cameraTween.Kill();sidebarTween.Kill();
             sound.StopAll();ReleaseImages();wiring=null;group="";SelectOnly("");Project=null;Go("home");
         }

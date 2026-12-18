@@ -23,7 +23,6 @@ namespace Cubisc.Studio
             var savedRedo = redo.ToArray();
             var snapshot = baseline;
             var pending = dirty;
-            var deadline = saveTime;
             void Require(bool ok, string reason)
             {
                 if (!ok) throw new InvalidOperationException("Stage authoring check: " + reason);
@@ -210,7 +209,6 @@ namespace Cubisc.Studio
                 folder = previousFolder;
                 baseline = snapshot;
                 dirty = pending;
-                saveTime = deadline;
                 undo.Clear(); undo.AddRange(savedUndo);
                 redo.Clear(); redo.AddRange(savedRedo);
                 section = previousSection;

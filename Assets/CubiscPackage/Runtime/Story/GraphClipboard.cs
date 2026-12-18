@@ -12,6 +12,8 @@ namespace Cubisc.Story
         {
             readonly string projectId;
             readonly List<Node> snapshot;
+            readonly List<Variable> locals;
+            readonly List<Variable> requiredLocals;
             readonly List<StoryEdge> incoming = new List<StoryEdge>();
             bool cut;
 
@@ -38,12 +40,16 @@ namespace Cubisc.Story
                 X = anchor.x;
                 Y = anchor.y;
                 snapshot = CopyNodes(p.nodes.Where(n => members.Contains(n.id)));
+                locals = CopyVariables(p.variables.Where(v => members.Contains(v.ownerId)));
+                requiredLocals = CopyVariables(p.variables.Where(v => !string.IsNullOrEmpty(v.ownerId) &&
+                    v.ownerId == anchor.parent && nodes.Exists(n => UsesVariable(n, v))));
                 foreach (var n in snapshot)
                     if (roots.Contains(n.id)) n.parent = "";
 
                 this.cut = cut;
                 if (!cut) return;
                 p.nodes.RemoveAll(n => members.Contains(n.id));
+                p.variables.RemoveAll(v => members.Contains(v.ownerId));
                 foreach (var n in p.nodes)
                     foreach (var edge in Edges(n).ToList())
                         if (members.Contains(edge.Target))
@@ -56,7 +62,16 @@ namespace Cubisc.Story
             public List<Node> Paste(StoryProject p, string parent, float x, float y)
             {
                 if (p.projectId != projectId) throw new InvalidOperationException("只能在同一项目内粘贴剧情节点");
+                foreach (var v in requiredLocals)
+                    if (v.ownerId != parent || !p.variables.Exists(item => item.id == v.id &&
+                        item.ownerId == parent && item.DisplayName == v.DisplayName))
+                        throw new ArgumentException("局部变量「" + v.DisplayName + "」仅在原子图可用，请连同子图复制");
+                foreach (var v in locals)
+                    if (p.variables.Exists(item => string.IsNullOrEmpty(item.ownerId) &&
+                        string.Equals(item.DisplayName, v.DisplayName, StringComparison.OrdinalIgnoreCase)))
+                        throw new ArgumentException("局部变量「" + v.DisplayName + "」与全局变量重名");
                 var nodes = CopyNodes(snapshot);
+                var variables = CopyVariables(locals);
                 var roots = nodes.FindAll(n => string.IsNullOrEmpty(n.parent));
                 var linked = new HashSet<string>();
                 foreach (var node in nodes)
@@ -76,8 +91,8 @@ namespace Cubisc.Story
                 }
 
                 // Ctrl+Z after cutting can have restored the originals. In that case paste a copy.
-                var existing = new HashSet<string>(Keys(p.nodes).Select(k => k.kind + k.id));
-                bool move = cut && !Keys(nodes).Any(k => existing.Contains(k.kind + k.id));
+                var existing = new HashSet<string>(Keys(p.nodes, p.variables).Select(k => k.kind + k.id));
+                bool move = cut && !Keys(nodes, variables).Any(k => existing.Contains(k.kind + k.id));
                 if (move)
                 {
                     foreach (var node in nodes)
@@ -106,10 +121,11 @@ namespace Cubisc.Story
                     // Keep external output/variant references. Internal edges and prefab sockets
                     // follow the new node and command IDs, using the same mapping as prefab instances.
                     var bindings = p.nodes.ToDictionary(n => "N" + n.id, n => n.id);
-                    foreach (var (kind, key) in Keys(nodes)) bindings[kind + key] = Fresh();
-                    Remap(nodes, bindings, parent ?? "", x - X, y - Y);
+                    foreach (var (kind, key) in Keys(nodes, variables)) bindings[kind + key] = Fresh();
+                    Remap(nodes, variables, bindings, parent ?? "", x - X, y - Y);
                 }
                 p.nodes.AddRange(nodes);
+                p.variables.AddRange(variables);
                 cut = false;
                 return roots;
             }

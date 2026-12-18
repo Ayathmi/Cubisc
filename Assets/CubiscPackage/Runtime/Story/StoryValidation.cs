@@ -77,8 +77,8 @@ namespace Cubisc.Story
             var media = new Dictionary<string, Media>(StringComparer.Ordinal);
             var variables = new HashSet<string>(StringComparer.Ordinal);
             var declarations = new Dictionary<string, Variable>(StringComparer.Ordinal);
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            var uniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var names = new VariableNames();
+            string ownerId = "";
             var boards = new HashSet<string>(StringComparer.Ordinal);
             var steps = new HashSet<string>(StringComparer.Ordinal);
             bool Unique(string id, string label, HashSet<string> ids)
@@ -135,7 +135,7 @@ namespace Cubisc.Story
             {
                 StoryText.Expand(text, name =>
                 {
-                    if (!names.Contains(name)) errors.Add(label + " 未定义的占位符 {" + name + "}");
+                    if (!names.TryGet(ownerId, name, out _)) errors.Add(label + " 未定义的占位符 {" + name + "}");
                     return null;
                 }, true);
             }
@@ -146,6 +146,8 @@ namespace Cubisc.Story
                     errors.Add(label + " 缺少变量 " + input?.var);
                     return null;
                 }
+                if (!StoryGraph.Visible(declaration, ownerId))
+                    errors.Add(label + " 无法使用其他子图的局部变量 " + declaration.DisplayName);
                 if (declaration.type == "float" && !Finite(input.floatValue)) errors.Add(label + " 浮点值必须为有限数");
                 if (declaration.type == "string" && input.stringValue == null) errors.Add(label + " 字符串不能为 null");
                 return declaration;
@@ -219,9 +221,8 @@ namespace Cubisc.Story
             {
                 if (!Unique(v?.id, "变量", variables)) continue;
                 declarations.Add(v.id, v);
-                if (!StoryText.ValidName(v.DisplayName) || !uniqueNames.Add(v.DisplayName))
+                if (!names.Add(v))
                     errors.Add(v.id + " 变量名称无效或重复");
-                names.Add(v.DisplayName);
                 if (!ValidDeclaration(v)) errors.Add(v.id + " 变量类型、范围或初值无效");
             }
             foreach (var b in p.boards)
@@ -264,14 +265,19 @@ namespace Cubisc.Story
             if (Empty(p.entry) || !nodes.TryGetValue(p.entry, out var entry) || entry.type != "Entry")
                 errors.Add("请指定有效的入口节点");
             CheckParents(nodes, errors);
+            foreach (var v in declarations.Values)
+                if (!string.IsNullOrEmpty(v.ownerId) &&
+                    (!nodes.TryGetValue(v.ownerId, out var groupOwner) || groupOwner.type != "Subgraph"))
+                    errors.Add(v.id + " 局部变量没有有效的所属子图");
 
             foreach (var n in nodes.Values)
             {
+                ownerId = n.parent;
                 if (n.options == null || n.steps == null) { errors.Add(n.id + " 缺少步骤或选项列表"); continue; }
                 if (n.type == "Choice" || n.type == "End") CheckText(n.id, n.title);
                 CheckText(n.id, n.text);
                 foreach (var edge in StoryGraph.Edges(n))
-                    if (Empty(edge.Target) || !nodes.TryGetValue(edge.Target, out var target) || target.type == "Subgraph")
+                    if (Empty(edge.Target) || !nodes.TryGetValue(edge.Target, out var target) || target.type is "Subgraph" or "Entry")
                         errors.Add(n.id + " / " + edge.Port + " 未连接到有效的剧情节点");
                 switch (n.type)
                 {
@@ -280,6 +286,8 @@ namespace Cubisc.Story
                     case "Choice":
                     {
                         var optionIds = new HashSet<string>(StringComparer.Ordinal);
+                        if (n.choiceTitleMode is not ("Inherit" or "Show" or "Hide"))
+                            errors.Add(n.id + " 选项标题显示方式无效");
                         bool alwaysAvailable = false;
                         if (n.options.Count == 0) errors.Add(n.id + " 缺少选项");
                         foreach (var item in n.options)
@@ -314,7 +322,7 @@ namespace Cubisc.Story
                                 errors.Add(label + " 只有对白可以设置变体");
                             switch (step.op)
                             {
-                                case "Group": case "HideCG": case "StopStoryboard": case "StopVideo": break;
+                                case "Group": case "StopStoryboard": case "StopVideo": break;
                                 case "StopAudio":
                                     if (step.lane != "All" && step.lane != "SFX" && step.lane != "Music" && step.lane != "UI")
                                         errors.Add(label + " 声音通道无效 " + step.lane);
@@ -340,7 +348,13 @@ namespace Cubisc.Story
                                     if (step.animation == "Flip") OptionalImage(label, step.assetId);
                                     else if (!Empty(step.assetId)) errors.Add(label + " 只有翻转支持更换立绘");
                                     break;
-                                case "ShowCG": CheckAsset(label, step.assetId, "image"); break;
+                                case "ShowCG": case "HideCG":
+                                    if (step.op == "ShowCG") CheckAsset(label, step.assetId, "image");
+                                    else if (!Empty(step.assetId)) errors.Add(label + " 隐藏 CG 无需指定图片");
+                                    if (!CgTransition.ValidPreset(step.cgTransition)) errors.Add(label + " CG 动效无效");
+                                    if (step.durationMs < 0 || step.durationMs > CgTransition.MaxMs)
+                                        errors.Add(label + " CG 动效时长应在 0 到 60 秒之间");
+                                    break;
                                 case "PlayVideo": CheckAsset(label, step.assetId, "video"); break;
                                 case "PlayAudio":
                                     CheckAsset(label, step.assetId, "audio");

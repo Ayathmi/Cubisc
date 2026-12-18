@@ -34,7 +34,7 @@ namespace Cubisc.Studio
         int previewEpoch, lastBoardTime, automaticSteps, renderFrame;
         float cueClock, cueLength, lastPreviewW, lastPreviewH;
         RectTransform previewStage, cueProgress;
-        RawImage backdrop, film;
+        RawImage film;
         Text cueReadout, previewSoundStatus;
         Board activeBoard;
         StoryboardView storyMonitor;
@@ -164,8 +164,6 @@ namespace Cubisc.Studio
             previewStage = Box(popup, 28, 92, width, height, "0A0A0A", "rounded", true);
             dialogue = new DialogueStage(previewStage, rehearsal.ui, LoadImage, font);
             dialogue.DrawScene(preview);
-            backdrop = StageImage("Backdrop");
-            if (!string.IsNullOrEmpty(preview.VisualAssetId)) ShowTexture(backdrop, preview.VisualAssetId);
             if(keepBoard)boardLayer.SetParent(previewStage,false);
             else if(preview.BackgroundBoard!=null)
             {
@@ -216,8 +214,9 @@ namespace Cubisc.Studio
             if (!restore && !failed && step?.op != "PlayAudio")
             {
                 string label = preview.FormatText(nodeLabel) + (step?.op == "Say" ? "  ·  " + SpeechCaption(preview.SpeechText) : "");
-                if (rehearsal.variables.Count != 0)
-                    label = preview.ValueText(rehearsal.variables[0].id) + "   " + label;
+                var first = rehearsal.variables.Find(v => StoryGraph.Visible(v, preview.Current?.parent));
+                if (first != null)
+                    label = preview.ValueText(first.id) + "   " + label;
                 checkpoints.Add(new RehearsalPoint { name = label, snapshot = preview.Snapshot(), simulated = simulated });
                 if (checkpoints.Count > 64) checkpoints.RemoveAt(0);
             }
@@ -239,22 +238,11 @@ namespace Cubisc.Studio
         {
             if (!texture) { layer.enabled = false; return; }
             var size = previewStage.sizeDelta;
-            var extent = StageFraming.Extent(layer,texture,size,layer==backdrop);
+            var extent = StageFraming.Extent(layer,texture,size,false);
             layer.rectTransform.sizeDelta = extent;
             layer.rectTransform.anchoredPosition = new Vector2((size.x - extent.x) / 2, (extent.y - size.y) / 2);
             layer.texture = texture;
             layer.enabled = true;
-        }
-
-        void ShowTexture(RawImage layer, string id)
-        {
-            try
-            {
-                Texture2D texture = LoadImage(id);
-                if (!texture) throw new InvalidDataException(L("找不到图片 ","Missing image ") + id);
-                SetFilmFrame(layer, texture);
-            }
-            catch (Exception e) { layer.enabled = false; Notify(e.Message, true); }
         }
 
         void Speak(string speaker, string text, string color)
@@ -283,15 +271,17 @@ namespace Cubisc.Studio
             var r = Box(popup, W - 308, 92, 280, H - 122, Panel, "rounded");
             Label(r, L("测试变量","Test values"), 18, 15, 131, 36, 17, White, true);
             Label(r, L("仅本次","Temporary"), 149, 16, 111, 34, 13, Teal, false, TextAnchor.MiddleRight);
-            float variableHeight = Mathf.Clamp(rehearsal.variables.Count * 45, 48, 210);
+            var active = rehearsal.variables.FindAll(v => v != null && StoryGraph.Visible(v, preview.Current?.parent));
+            float variableHeight = Mathf.Clamp(active.Count * 45, 48, 210);
             var variables = Scroll(r, 16, 62, 248, variableHeight, out _);
             int i = 0;
-            foreach (var v in rehearsal.variables)
+            foreach (var v in active)
             {
-                if (v == null || string.IsNullOrEmpty(v.id) || !string.IsNullOrEmpty(preview.Error)) continue;
-                Label(variables, v.DisplayName, 4, i * 45, 104, 37, 14);
+                if (string.IsNullOrEmpty(v.id) || !string.IsNullOrEmpty(preview.Error)) continue;
+                Icon(variables, TypeIcon(v.type), 2, i * 45 + 10, 18);
+                Label(variables, v.DisplayName, 24, i * 45, 84, 37, 14);
                 var runner = preview;
-                Edit(variables, runner.ValueText(v.id), 112, i * 45, 132, 36, s =>
+                var field = Edit(variables, runner.ValueText(v.id), 112, i * 45, 132, 36, s =>
                 {
                     if (preview != runner || runner.Ended) return;
                     if (!runner.TrySetValue(v.id, s))
@@ -305,6 +295,7 @@ namespace Cubisc.Studio
                     sound.StopAll();
                     RenderPreview(true);
                 });
+                field.name = "Preview.Variable." + v.id;
                 i++;
             }
             if (i == 0) Label(variables, L("没有声明变量","No variables"), 3, 0, 232, 40, 14, Muted);
@@ -458,8 +449,8 @@ namespace Cubisc.Studio
                     if(clip.op=="PlayAudio" && lastBoardTime<clip.startMs && clip.startMs<=ms)
                         EmitFilmAudio(activeBoard,clip,0,boardSound.Token).Forget();
             lastBoardTime=ms;
-            bool replace=storyMonitor.Draw(FilmTime.Frame(ms,activeBoard.fps),!frozen,preview.VisualAssetId);
-            backdrop.enabled=backdrop.texture!=null&&!replace;
+            bool replace=storyMonitor.Draw(FilmTime.Frame(ms,activeBoard.fps),!frozen,preview.Cg.VisibleId);
+            dialogue.SyncCg(replace);
         }
 
         void StartFilm(Step step, int at)
@@ -551,7 +542,7 @@ namespace Cubisc.Studio
                 {
                     preview.FinishBackgroundBoard(true);
                     CloseStoryBoard();
-                    if(!string.IsNullOrEmpty(preview.VisualAssetId))ShowTexture(backdrop,preview.VisualAssetId);
+                    dialogue.SyncCg(false);
                 }
             }
             if (preview.Ended || preview.Step == null) return;
@@ -565,9 +556,11 @@ namespace Cubisc.Studio
                 if (sequence) EvalBoard(ms);
                 preview.ElapsedMs = ms;
                 cueProgress.sizeDelta = new Vector2((W - 356) * cueClock / cueLength, 4);
-                int fps=sequence?activeBoard.fps:60;
+                string Position(int time) => sequence
+                    ? FilmTime.Code(FilmTime.Frame(time,activeBoard.fps),activeBoard.fps)
+                    : (time/1000m).ToString("0.###",System.Globalization.CultureInfo.InvariantCulture)+L(" 秒"," s");
                 cueReadout.text=(!sequence?L("等待","Wait"):L("分镜  ","Sequence  ")+activeBoard.DisplayName)+
-                    "     "+FilmTime.Code(FilmTime.Frame(ms,fps),fps)+" / "+FilmTime.Code(FilmTime.Frame((int)cueLength,fps),fps)+
+                    "     "+Position(ms)+" / "+Position((int)cueLength)+
                     "     "+(sequence&&storyMonitor.waiting?L("正在解码","Decoding"):frozen?L("已暂停","Paused"):L("播放中","Playing"));
                 next = !frozen && cueClock >= cueLength;
             }

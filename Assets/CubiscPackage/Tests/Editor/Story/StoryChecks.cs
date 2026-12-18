@@ -93,6 +93,7 @@ namespace Cubisc.Story.Tests
             CheckCommand();
             CheckLayers();
             CheckDialogueStage();
+            CheckCgTransitions();
             CheckCastMotion();
             CheckPortraitActions();
             CheckVariants();
@@ -373,6 +374,69 @@ namespace Cubisc.Story.Tests
             var invalid = StoryGraph.Validate(p);
             foreach (string marker in new[] { "未关联直接连入的选项", "未定义的占位符", "字符串只支持" })
                 Check(invalid.Exists(item => item.Contains(marker)), "reject " + marker);
+        }
+
+        static void CheckCgTransitions()
+        {
+            var p = StoryGraph.Sample();
+            p.assets.Add(new Media { id = "sky", kind = "image", path = "assets/sky.png" });
+            p.assets.Add(new Media { id = "sea", kind = "image", path = "assets/sea.png" });
+            var block = p.nodes.Find(n => n.id == "platform");
+            var show = new Step { id = "cg.show", op = "ShowCG", assetId = "sky", durationMs = 800 };
+            var hide = new Step { id = "cg.hide", op = "HideCG", durationMs = 400 };
+            block.steps.InsertRange(0, new[] {
+                show, new Step { id = "cg.sky", text = "Clouds" }, hide, new Step { id = "cg.gone", text = "Silence" }
+            });
+            foreach (var mode in new[] { "Checker", "Brush", "Black", "White", "Radial", "Horizontal", "Vertical" })
+            {
+                show.cgTransition = hide.cgTransition = mode;
+                Check(StoryGraph.Validate(p).Count == 0, "CG transition " + mode);
+                var run = new StoryRunner(p, block.id, show.id);
+                run.Advance();
+                run.TickScene(.2f);
+                Check(run.Step.id == "cg.sky" && run.Cg.Progress == .25f && run.Cg.Preset == mode, "CG show");
+                string entering = run.Snapshot();
+                run.Advance();
+                run.Advance();
+                Check(run.Step.id == "cg.gone" && run.Cg.Progress == .75f && run.Cg.VisibleId == "sky", "CG reverse");
+                run.TickScene(.1f);
+                Check(!run.Cg.Playing && run.Cg.VisibleId == "", "CG exit completes");
+                run.Restore(entering);
+                Check(run.Cg.Progress == .25f && run.Cg.Preset == mode, "CG reveal restore");
+                run.TickScene(.6f);
+                run.Advance();
+                run.Advance();
+                run.TickScene(.2f);
+                string leaving = run.Snapshot();
+                run.TickScene(1f);
+                run.Restore(leaving);
+                Check(run.VisualAssetId == "" && run.Cg.PreviousId == "sky" && run.Cg.Progress == .5f, "CG exit restore");
+                foreach (string bad in new[] { leaving.Replace("\"sky\"", "\"missing\""),
+                    leaving.Replace("\"" + mode + "\"", "\"missing\""), leaving.Replace("\"durationMs\": 400", "\"durationMs\": 1") })
+                {
+                    bool rejected = false;
+                    try { run.Restore(bad); } catch (InvalidDataException) { rejected = true; }
+                    Check(rejected && run.Snapshot() == leaving, "corrupt CG saves fail atomically");
+                }
+                var direct = new StoryRunner(p, block.id, hide.id);
+                Check(!direct.Cg.Playing && direct.VisualAssetId == "sky", "direct rehearsal settles earlier CG");
+                direct.Advance();
+                Check(direct.Cg.Playing && direct.Cg.Progress == 0, "direct rehearsal starts selected CG");
+            }
+            hide.op = "ShowCG";
+            hide.assetId = "sea";
+            var swap = new StoryRunner(p, block.id, hide.id);
+            swap.Advance();
+            Check(swap.Cg.PreviousId == "sky" && swap.VisualAssetId == "sea", "CG replaces a previous image");
+            hide.durationMs = 0;
+            var cut = new StoryRunner(p, block.id, hide.id);
+            cut.Advance();
+            Check(!cut.Cg.Playing && cut.VisualAssetId == "sea", "zero-duration cut");
+            hide.cgTransition = "unknown";
+            Check(StoryGraph.Validate(p).Count != 0, "reject invalid CG preset");
+            hide.cgTransition = "Radial";
+            hide.durationMs = CgTransition.MaxMs + 1;
+            Check(StoryGraph.Validate(p).Count != 0, "reject invalid CG time");
         }
 
         static void CheckDialogueStage()

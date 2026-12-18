@@ -160,17 +160,17 @@ namespace Cubisc.Story
                     var line = new Line { state=data, node=n, step=step, visit=visit };
                     if (step != null)
                     {
-                        line.Speaker = StoryRunner.SavedSpeechText(project, data, true, step);
-                        line.Text = StoryRunner.SavedSpeechText(project, data, false, step);
+                        line.Speaker = StoryRunner.SavedSpeechText(project, data, true, step, n);
+                        line.Text = StoryRunner.SavedSpeechText(project, data, false, step, n);
                     }
                     else
                     {
-                        line.Speaker = StoryRunner.SavedText(project, data, n.title);
+                        line.Speaker = StoryRunner.SavedText(project, data, n.title, n);
                         string text = n.text;
                         if (line.IsChoice)
                             text = decisions.TryGetValue(visit, out string id)
                                 ? n.options.Find(o => o.id == id)?.text ?? "…" : "…";
-                        line.Text = StoryRunner.SavedText(project, data, text);
+                        line.Text = StoryRunner.SavedText(project, data, text, n);
                     }
                     restored.Add(line);
                     last = visit;

@@ -63,6 +63,15 @@ namespace Cubisc.Story
                 id = "group." + Guid.NewGuid().ToString("N"),
                 type = "Subgraph", title = "子图", parent = parent, x = x, y = y
             };
+            if (parent.Length != 0)
+            {
+                // Never split the value of a local that is also used outside the selection.
+                var migrating = p.variables.FindAll(v => v.ownerId == parent && members.Exists(n => UsesVariable(n, v)));
+                foreach (var v in migrating)
+                    if (p.nodes.Exists(n => n.parent == parent && !selected.Contains(n.id) && UsesVariable(n, v)))
+                        throw new ArgumentException("请选择所有引用局部变量「" + v.DisplayName + "」的节点再封装");
+                foreach (var v in migrating) v.ownerId = group.id;
+            }
             p.nodes.Add(group);
             foreach (var n in members) n.parent = group.id;
             return group;
@@ -72,6 +81,11 @@ namespace Cubisc.Story
         {
             var group = p.nodes.Find(n => n.id == groupId && n.type == "Subgraph");
             if (group == null || string.IsNullOrEmpty(groupId)) throw new ArgumentException("找不到子图");
+            var locals = p.variables.FindAll(v => v.ownerId == groupId);
+            foreach (var v in locals)
+                if (!CanName(p, group.parent, v.DisplayName, v))
+                    throw new ArgumentException("解包后变量「" + v.DisplayName + "」会重名，请先重命名");
+            foreach (var v in locals) v.ownerId = group.parent ?? "";
             foreach (var n in p.nodes)
                 if (n.parent == groupId) n.parent = group.parent ?? "";
             p.nodes.Remove(group);

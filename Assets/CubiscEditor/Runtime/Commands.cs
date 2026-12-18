@@ -14,12 +14,12 @@ namespace Cubisc.Studio
         static readonly string[] Ops={"Say","DialogVisibility","SetScene","SetCast","AnimatePortrait","ShowCG","HideCG","PlayStoryboard","StopStoryboard",
             "PlayVideo","StopVideo","PlayAudio","StopAudio","Set","Add","Wait"};
         static string StepName(string op)=>op switch {
-            "Group"=>L("指令组","Group"),"HideCG"=>L("隐藏 CG","Hide CG"),
+            "Group"=>L("指令组","Group"),"ShowCG"=>L("展示CG","Show CG"),"HideCG"=>L("隐藏CG","Hide CG"),
             "SetScene"=>L("设置背景","Set background"),"SetCast"=>L("排列立绘","Arrange portraits"),
             "AnimatePortrait"=>L("立绘动画","Animate portrait"),
             "StopStoryboard"=>L("中断分镜","Stop sequence"),"StopVideo"=>L("中断视频","Stop video"),
             "StopAudio"=>L("中断声音","Stop audio"),
-            _=>T(op switch{"Say"=>"对白 / 旁白","Add"=>"变量增减","Set"=>"设置变量","ShowCG"=>"显示 CG",
+            _=>T(op switch{"Say"=>"对白 / 旁白","Add"=>"变量增减","Set"=>"设置变量",
                 "PlayStoryboard"=>"播放分镜","PlayAudio"=>"播放声音","PlayVideo"=>"播放视频",
                 "Wait"=>"等待","DialogVisibility"=>"对话框显隐",_=>op})};
         static string StepIcon(string op)=>op=="AnimatePortrait"?"curve":Array.IndexOf(Ops,op)>=0?"cmd"+op:"folderOpen";
@@ -31,15 +31,15 @@ namespace Cubisc.Studio
             "SetCast"=>L("角色从左到右排列，可调整间距与各自的 Y 偏移。新角色入场，同名角色留在场上，隐藏或移除时按原设置退场。空列表会让全员退场。","Arrange portraits from left to right and set individual Y offsets. New names enter, matching names stay, and hidden or removed names use their previous exits. An empty list dismisses everyone."),
             "Add"=>L("整数和浮点数可加减，结果限制在变量上下限内。字符串会在末尾追加文字。","Add or subtract numbers within their limits, or append text to a string."),
             "Set"=>L("设置整数、浮点数或字符串的当前值。后续分支和对白使用新值。","Set an integer, float or string. Later dialogue and branches use the new value."),
-            "ShowCG"=>L("从资产库选择静态画面。它会保留在对白背后，直到被替换或隐藏。","Choose an image to stay behind dialogue until replaced or hidden."),
-            "HideCG"=>L("立即清除当前 CG 背景。正在播放的分镜和视频继续运行。","Clear the static backdrop immediately. Sequences and movies keep playing."),
+            "ShowCG"=>L("从缩略图选择画面，设置入场动效与时长。CG 覆盖背景和立绘，与后续对白同时播放。要等动效结束再说话，可插入等长的等待。","Choose an image and entrance. The CG appears over the scene and cast while dialogue continues. Insert a Wait to delay the next line."),
+            "HideCG"=>L("为当前 CG 设置退场动效，结束后露出背景和立绘。对白、分镜和视频继续播放。","Choose an exit for the current CG to reveal the scene and cast. Dialogue, sequences and movies continue."),
             "PlayStoryboard"=>L("播放多轨分镜。后台模式会立即继续下一条指令，可在对白结束后插入中断分镜。","Play a sequence. Background mode continues the script immediately. Insert Stop sequence after a line of dialogue."),
             "StopStoryboard"=>L("停止后台分镜及其音轨，移除画面层，不保留结束帧。独立视频继续播放。","Stop the background sequence and its audio without keeping its final image. Independent videos continue."),
             "PlayVideo"=>L("选择一段视频。等待模式播完再继续，后台模式允许后续指令随时中断视频。","Play a video to completion, or start it in the background and use Stop video later."),
             "StopVideo"=>L("停止独立的后台视频并释放播放器。分镜中的视频由中断分镜控制。","Stop the standalone background video. Use Stop sequence for movies inside a sequence."),
             "PlayAudio"=>L("选择声音、通道和调度方式。选择入队后继续，即可用后续指令中断该声音。","Choose an audio lane and scheduling policy. Continue when queued to interrupt playback in a later step."),
             "StopAudio"=>L("停止所选通道的当前声音并清空等待队列。选择全部通道可同时停止三路。","Stop playback and clear pending sounds in one lane, or choose all lanes to silence all three."),
-            "Wait"=>L("按设定的毫秒数暂停剧情推进。后台分镜、视频和声音继续播放。","Pause the script for this many milliseconds. Background sequences, videos and audio continue."),
+            "Wait"=>L("暂停指定秒数，支持小数。后台分镜、视频和声音继续播放。","Pause for the specified seconds, including fractions. Background sequences, videos and audio continue."),
             "DialogVisibility"=>L("切换对话框可见性。播放全屏分镜时可先隐藏，结束后再显示。","Show or hide the dialogue box. Hide it before a cinematic and show it again afterwards."),
             _=>L("点击折叠或展开。拖动标题移动整组，拖到组名上加入该组，拖到组外移出。","Click to fold. Drag a header to move it, drop on a folder to nest it, or drag outside to ungroup.")};
         readonly HashSet<string> foldedSteps=new HashSet<string>();
@@ -186,13 +186,13 @@ namespace Cubisc.Studio
                     y=AnimationSettings(n,step,list,x,y,w);
                     break;
                 case "Set":case "Add":
-                    Value(T("变量"),VariableLabel(step.var),()=>Pick(T("变量"),P.variables.Select(v=>v.id),k=>SetOperand(step,k),VariableLabel));
+                    Value(T("变量"),VariableLabel(step.var),()=>PickVariable(T("变量"),step.var,k=>SetOperand(step,k)));
                     OperandField(list,step,x,y,w);y+=42;break;
                 case "DialogVisibility":
                     Value(T("对话框"),T(step.value==0?"隐藏":"显示"),()=>{step.value=1-step.value;Commit();});break;
                 case "Wait":
-                    Label(list,L("毫秒","Millisec."),x,y,80,36,14,Muted);
-                    Number(list,step.durationMs,x+87,y,w-87,v=>step.durationMs=Mathf.Max(0,v));y+=42;break;
+                    Label(list,L("等待（秒）","Seconds"),x,y,80,36,14,Muted);
+                    Seconds(list,step.durationMs,x+87,y,w-87,v=>step.durationMs=v);y+=42;break;
                 case "PlayStoryboard":
                     Value(T("分镜"),BoardName(step.boardId),()=>Pick(T("选择分镜"),P.boards.Select(b=>b.id),k=>step.boardId=k,BoardName));
                     Playback();
@@ -201,7 +201,32 @@ namespace Cubisc.Studio
                     break;
                 case "StopAudio":
                     Value(T("通道"),Lane(step.lane),()=>Pick(T("声音通道"),Lanes.Append("All"),s=>step.lane=s,Lane));break;
-                case "PlayAudio":case "PlayVideo":case "ShowCG":
+                case "ShowCG":case "HideCG":
+                    bool entering=step.op=="ShowCG";
+                    if(entering)
+                    {
+                        ImageSlot(list,x,y,w,L("选择 CG","Choose CG"),step.assetId,id=>step.assetId=id,
+                            "CG.Image",L("选择图片","Select image"),null);
+                        y+=72;
+                    }
+                    string phase=entering?L("入场动效","Entrance"):L("退场动效","Exit");
+                    Label(list,phase,x,y,85,36,14,Muted);
+                    var preset=Btn(list,CgPresetName(step.cgTransition),x+87,y,w-87,36,()=>
+                        Pick(phase,new[]{"None","Checker","Brush","Black","White","Radial","Horizontal","Vertical"},id=>{
+                            if(step.cgTransition=="None" && id!="None" && step.durationMs==0)step.durationMs=500;
+                            step.cgTransition=id;
+                        },CgPresetName));
+                    preset.name="CG.Preset."+step.id;
+                    BindTip(preset,phase,StepHelp(step.op),StepIcon(step.op));
+                    y+=42;
+                    if(step.cgTransition!="None")
+                    {
+                        Label(list,L("时长（秒）","Seconds"),x,y,85,36,14,Muted);
+                        Seconds(list,step.durationMs,x+87,y,w-87,v=>step.durationMs=v,CgTransition.MaxMs);
+                        y+=42;
+                    }
+                    break;
+                case "PlayAudio":case "PlayVideo":
                     Value(T("资产"),MediaName(step.assetId),()=>PickMedia(Kind(step.op),k=>step.assetId=k));
                     if(step.op=="PlayVideo")Playback();
                     if(step.op=="PlayAudio")
@@ -214,6 +239,16 @@ namespace Cubisc.Studio
             }
             return y+5;
         }
+
+        static string CgPresetName(string key)=>key switch
+        {
+            "Brush"=>L("画笔擦除","Brush wipe"),
+            "Black"=>L("黑场淡入淡出","Fade through black"),
+            "White"=>L("白场淡入淡出","Fade through white"),
+            "Horizontal"=>L("线性擦除 · 水平","Horizontal wipe"),
+            "Vertical"=>L("线性擦除 · 垂直","Vertical wipe"),
+            _=>EffectName(key)
+        };
 
         // The visual drop slot is computed in the scrolling content's coordinates.
         // A folder's middle accepts children. Its top and bottom move whole siblings.

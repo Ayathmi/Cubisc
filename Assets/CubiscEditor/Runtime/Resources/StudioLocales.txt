@@ -170,7 +170,7 @@ F5 预览    /    Esc 退出    /    Ctrl + S 保存|F5 to preview. Esc to exit.
 对白 / 旁白|Dialogue / narration
 变量增减|Add to variable
 设置变量|Set variable
-显示 CG|Show CG
+展示CG|Show CG
 播放分镜|Play sequence
 播放声音|Play audio
 播放视频|Play video

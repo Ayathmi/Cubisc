@@ -1,6 +1,6 @@
 # Cubisc · Unity 运行包
 
-本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.4.3.unitypackage`。同一项目只保留一份 Cubisc 源码。
+本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.4.4.unitypackage`。同一项目只保留一份 Cubisc 源码。
 
 1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。保留 Unity 内置 Audio、Video 模块，通过 **Window → TextMeshPro → Import TMP Essential Resources** 导入字体资源。`.unitypackage` 内的 `package.json` 记录版本与依赖，导入时不会自动安装依赖。
 2. 选择 **Assets → Import Package → Custom Package…**，打开 `.unitypackage`，保留全部条目并点击 **Import**。编译完成后可通过 **Cubisc → Tests → Transfer** 验证故事交接。
@@ -33,11 +33,14 @@
 | `Cubisc.Audio` | 音频队列与播放适配接口 |
 | `Cubisc.Motion` | UGUI、TMP 与 Transform 的补间、停止和复用。见 [接入示例与分配边界](Runtime/Motion/README.md) |
 
-## 0.4.3 数据与运行约定
+## 0.4.4 数据与运行约定
 
-请新建项目。此版不提供旧项目迁移，交接包使用第 3 版协议，最低执行器版本为 `3.3.0`，存档使用第 4 版。包版本号与数据版本分别管理。
+请新建项目。此版不提供旧项目迁移，交接包使用第 3 版协议，最低执行器版本为 `3.4.0`，存档使用第 4 版。包版本号与数据版本分别管理。
 
 - **修订和存档**　Studio 成功写入工作区时递增 `StoryProject.revisionId`。`contentVersion` 是显示标签。游戏侧可用 `new StorySaveStore(Application.persistentDataPath)` 写本地槽位。`saveVersion=4` 使用稳定 ID 保存游标、分支记录、变量和画面，记录后台分镜与独立视频的位置。加载时会拒绝更高的修订号或失效的引用。
+- **CG 动效**　`ShowCG` 选择图片并入场，`HideCG` 让当前图片退场。两条指令分别使用 `cgTransition` 和 `durationMs`。支持 `None`、`Checker`、`Brush`、`Black`、`White`、`Radial`、`Horizontal`、`Vertical`，范围为 0 至 60000 毫秒。过渡随对白推进，存档和回退可还原进度。Studio 中 CG 和 `Wait` 时长按秒输入，数据层使用整毫秒。
+- **局部变量**　`Variable.ownerId` 为空时全局可见，非空时仅对 `Node.parent` 与其相同的节点可见。值按变量 ID 保留到本轮结束。子图资产通过 `SubgraphAsset.variables` 保存局部定义，实例化时生成独立 ID。用 `StoryGraph.Visible` 筛选，用 `StoryGraph.CanName` 验证名称。拆包时变量提升到上层，名称冲突需先解决。
+- **选择标题**　`DialogueSkin.showChoiceTitle` 默认为 true，`Node.choiceTitleMode` 支持 `Inherit`、`Show`、`Hide`。自定义视图可用 `project.ui.ShowsTitle(node)` 判定是否显示标题。`Entry` 无输入端口，不接受回连。
 - **场景和角色**　`SetScene.assetId` 设置背景，空 ID 清空。`SetCast.cast` 依次列出角色，空列表清空。`spacing` 表示自动均分后的附加间距。未隐藏的同名说话人可自动突显，单句 `Say.focus` 优先。`StoryProject.ui` 引用对话框、普通选项和悬停选项图片，字号和尺寸以 1920 × 1080 为基准。
 - **变量和分镜**　`StoryGraph.RenameVariable` 保持变量 ID 不变，同步更新正文及子图资产中的占位符。条件、变量增减、选择项和分镜引用使用 `id`。`Option.condition` 决定选项是否出现，提交时再次校验。全部选项均有条件时需要连接保底出口。
 - **指令组**　段落的 `steps` 按显示顺序存放。`op="Group"` 的组头使用 `id` 和 `commandName`，直接子项用 `commandId` 指向组头。`StoryGraph.CommandLayout` 提供层级与连续区间。用 `PackCommand`、`MoveCommand` 和 `UnpackCommand` 操作完整区间。组头跳过执行，折叠状态只影响编辑器显示。`DialogVisibility` 通过 `value` 的 0 和 1 隐藏和显示对话框。
@@ -123,7 +126,7 @@ public sealed class Desk : MonoBehaviour
 
 在 Unity 菜单选择 **Cubisc → Import Story Package**，选择完整 ZIP。先在系统临时目录核对版本、路径、清单、哈希、语言表、素材文件头、分镜与控制流。确认后才在 Unity 工程的 Temp 中整理文件，成功时整目录移入 `Assets/CubiscGenerated/<项目>/r00000001/` 并选中 `project.json`，其中编号取自修订 ID。取消不写 Assets。已有修订拒绝覆盖。Windows 保留名、路径和 Unity 特殊目录名不会作为落地目录直接使用，必要时改用稳定摘要。逻辑资产 ID 保留，物理文件重映射为 `assets/<sha256>.<扩展名>`。
 
-交接 ZIP 的清单使用 `schemaVersion=3` 和 `minRuntime=3.3.0`。接收端只接受 v3 清单。
+交接 ZIP 的清单使用 `schemaVersion=3` 和 `minRuntime=3.4.0`。接收端只接受 v3 清单。
 
 运行时也可以调用 `StoryTransfer.Import(zipPath, newDirectory)`，接收目录须尚未创建。返回的 `StoryProject` 已解析基础语言和分镜，媒体按相对路径存放。调用方负责保存工作区的 `project.json`。导出用 `StoryTransfer.Export(project, directory, zipPath)`，必须指定新文件名。同步 IO 可在后台执行，期间避免并发修改项目。
 

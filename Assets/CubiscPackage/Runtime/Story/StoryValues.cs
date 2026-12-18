@@ -10,17 +10,19 @@ namespace Cubisc.Story
     public sealed partial class StoryRunner
     {
         readonly VariableSet live = new VariableSet();
-        readonly Dictionary<string, Variable> names = new Dictionary<string, Variable>(StringComparer.Ordinal);
+        readonly VariableNames names = new VariableNames();
         public Dictionary<string, int> Values => live.Integers;
         public IReadOnlyDictionary<string, float> FloatValues => live.Floats;
         public IReadOnlyDictionary<string, string> StringValues => live.Strings;
 
-        public string ValueText(string id) => live.Display(declarations[id]);
+        public string ValueText(string id) => id != null && declarations.TryGetValue(id, out var v) &&
+            StoryGraph.Visible(v, Current?.parent) ? live.Display(v) : "";
 
         /// <summary>Edit a rehearsal value. Keep string content verbatim and use a decimal point for floats.</summary>
         public bool TrySetValue(string id, string text)
         {
-            if (id == null || !declarations.TryGetValue(id, out var v) || text == null) return false;
+            if (id == null || !declarations.TryGetValue(id, out var v) || text == null ||
+                !StoryGraph.Visible(v, Current?.parent)) return false;
             var effect = new Effect { op = "Set", var = id };
             switch (v.type)
             {
@@ -53,6 +55,8 @@ namespace Cubisc.Story
             string id = source.var;
             if (string.IsNullOrEmpty(id) || !declarations.TryGetValue(id, out var d))
                 throw new InvalidOperationException("变量未定义 " + id);
+            if (!StoryGraph.Visible(d, Current?.parent))
+                throw new InvalidOperationException("无法使用其他子图的局部变量 " + d.DisplayName);
             if (op != "Set" && op != "Add") throw new InvalidOperationException("未知变量操作 " + op);
             bool add = op == "Add";
             switch (d.type)
@@ -73,11 +77,13 @@ namespace Cubisc.Story
             }
         }
 
-        static bool Evaluate(Test test, VariableSet values)
+        bool Evaluate(Test test, VariableSet values, Node owner)
         {
             string id = test?.var;
-            if (!string.IsNullOrEmpty(id))
+            if (!string.IsNullOrEmpty(id) && declarations.TryGetValue(id, out var declaration))
             {
+                if (!StoryGraph.Visible(declaration, owner.parent))
+                    throw new InvalidOperationException("无法使用其他子图的局部变量 " + declaration.DisplayName);
                 if (values.Integers.TryGetValue(id, out int i)) return StoryValidation.Compare(i, test.op, test.value);
                 if (values.Floats.TryGetValue(id, out float f))
                 {

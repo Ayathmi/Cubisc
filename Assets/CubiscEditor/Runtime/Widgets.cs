@@ -179,6 +179,31 @@ namespace Cubisc.Studio
             if(set!=null)f.onEndEdit.AddListener(v=>{if(v!=value)Guard(()=>{set(v);value=v;});});
             return f;
         }
+        // Author in seconds while retaining exact millisecond resolution in the interchange format.
+        void Seconds(Transform parent, int milliseconds, float x, float y, float width, Action<int> apply, int maximum = int.MaxValue)
+        {
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            string Display(int ms) => (ms / 1000m).ToString("0.###", culture);
+            var field = Edit(parent, Display(milliseconds), x, y, width, 36);
+            field.name = "Duration.Seconds";
+            field.onEndEdit.AddListener(raw => Guard(() =>
+            {
+                if (!decimal.TryParse(raw.Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+                    culture, out decimal seconds) || seconds > maximum / 1000m)
+                {
+                    field.SetTextWithoutNotify(Display(milliseconds));
+                    Notify(L($"请填写 0 至 {Display(maximum)} 秒。", $"Enter a duration between 0 and {Display(maximum)} seconds."), true);
+                    return;
+                }
+                int next = (int)decimal.Round(seconds * 1000, 0, MidpointRounding.AwayFromZero);
+                field.SetTextWithoutNotify(Display(next));
+                if (milliseconds == next) return;
+                apply(next);
+                milliseconds = next;
+                Commit(false);
+                DrawGraph();
+            }));
+        }
         RectTransform Scroll(Transform p,float x,float y,float w,float h,out ScrollRect scroll)
         {
             var r=Box(p,x,y,w,h,"00000000",null,true);

@@ -14,7 +14,7 @@ namespace Cubisc.Studio
     {
         RectTransform inspectorContent;
         string inspecting;
-        string NewVar=>P.variables.FirstOrDefault()?.id??"";
+        string NewVar=>P.variables.FirstOrDefault(v=>StoryGraph.Visible(v,group))?.id??"";
         void Help()
         {
             KeyGuide(T("画布操作"),new (string,string)[]{
@@ -26,8 +26,8 @@ namespace Cubisc.Studio
                 ("Ctrl+G",T("封装为子图")),("Ctrl+Shift+G",T("解包")),
                 ("Ctrl+C",L("复制选中节点及子图","Copy selected nodes and subgraphs")),
                 ("Ctrl+V",L("粘贴到当前画布","Paste on the current canvas")),
-                ("Ctrl+D / Ctrl+X",L("剪切选中节点及子图","Cut selected nodes and subgraphs")),
-                ("Ctrl+Shift+D",L("原地创建副本","Duplicate selection")),
+                ("Ctrl+X",L("剪切选中节点及子图","Cut selected nodes and subgraphs")),
+                ("Ctrl+D",L("复制选中并创建副本","Duplicate selection")),
                 ("Delete",T("删除节点")),
                 ("Ctrl+Z",L("撤销","Undo")),("Ctrl+Y",L("重做","Redo")),("Ctrl+S",T("保存")),
                 ("F",L("适应画布","Fit graph")),("F5",T("预览")),("Esc",L("返回上层或关闭预览","Leave subgraph or close preview"))
@@ -63,7 +63,12 @@ namespace Cubisc.Studio
         void Ungroup()
         {
             var n=Focused;if(n?.type!="Subgraph")return;
-            StoryGraph.Ungroup(P,n.id);SelectOnly("");Commit();Fit();
+            void Apply(){StoryGraph.Ungroup(P,n.id);SelectOnly("");Commit();Fit();}
+            int locals=P.variables.Count(v=>v.ownerId==n.id);
+            if(locals==0){Apply();return;}
+            string scope=string.IsNullOrEmpty(n.parent)?L("全局变量","global variables"):L("上层子图的局部变量","variables in the parent subgraph");
+            Confirm(T("解包"),L($"解包后，{locals} 个局部变量会转为{scope}。确定继续吗？",
+                $"Ungrouping moves {locals} local variables to {scope}. Continue?"),Apply);
         }
         StoryGraph.GraphClipboard graphClipboard;
         void CopySelection()
@@ -118,8 +123,11 @@ namespace Cubisc.Studio
             foreach(var n in P.nodes)
                 if(Proxy(n.id) is Node outer&&selected.Contains(outer.id))removing.Add(n.id);
             if(removing.Contains(P.entry)){Notify(L("请保留主入口节点","Keep the main entry node"));return;}
-            Confirm(T("移除所选节点"),L($"将移除 {removing.Count} 个节点以及相关的连线。可以使用撤销恢复。",$"Remove {removing.Count} nodes and their connections? This can be undone."),()=>{
+            int locals=P.variables.Count(v=>removing.Contains(v.ownerId));
+            string detail=locals==0?"":L($"包括 {locals} 个局部变量。",$" Includes {locals} local variables.");
+            Confirm(T("移除所选节点"),L($"将移除 {removing.Count} 个节点以及相关的连线。{detail}可以使用撤销恢复。",$"Remove {removing.Count} nodes and their connections?{detail} This can be undone."),()=>{
                 P.nodes.RemoveAll(n=>removing.Contains(n.id));
+                P.variables.RemoveAll(v=>removing.Contains(v.ownerId));
                 foreach(var n in P.nodes)foreach(var e in StoryGraph.Edges(n).ToList())if(removing.Contains(e.Target))Link(n,e.Port,"");
                 SelectOnly("");Commit();
             });
@@ -136,10 +144,10 @@ namespace Cubisc.Studio
             }
             cmds.Add((L("复制    Ctrl+C","Copy    Ctrl+C"),CopySelection));
             if(graphClipboard!=null)cmds.Add((L("粘贴    Ctrl+V","Paste    Ctrl+V"),PasteSelection));
-            cmds.Add((L("创建副本    Ctrl+Shift+D","Duplicate    Ctrl+Shift+D"),Duplicate));
+            cmds.Add((L("创建副本    Ctrl+D","Duplicate    Ctrl+D"),Duplicate));
             if(!selected.Contains(P.entry))
             {
-                cmds.Add((L("剪切    Ctrl+D","Cut    Ctrl+D"),CutSelection));
+                cmds.Add((L("剪切    Ctrl+X","Cut    Ctrl+X"),CutSelection));
                 cmds.Add((T("删除节点"),DeleteSelection));
             }
             Menu(Title(n),cmds);
@@ -193,7 +201,7 @@ namespace Cubisc.Studio
         void Target(Node n,string port,string target)
         {
             var entries=new List<(string,Action)>{(T("断开连接"),()=>{Link(n,port,"");Commit();})};
-            foreach(var dst in P.nodes.Where(a=>a.type!="Subgraph"))
+            foreach(var dst in P.nodes.Where(a=>a.type!="Subgraph"&&a.type!="Entry"))
             {
                 string prefix=dst.parent==""?"":Title(N(dst.parent))+" / ";
                 entries.Add((prefix+Title(dst)+"   ·   "+dst.id,()=>{Link(n,port,dst.id);Commit();}));
@@ -236,8 +244,26 @@ namespace Cubisc.Studio
             else Txt(n.title,T("节点名称"),s=>n.title=s);
             if(selected.Count>1){Btn(list,T("封装选择    Ctrl + G"),10,y,325,40,Pack,"group",Accent);y+=48;}
             var incoming=ports.SelectMany(pair=>pair.Value.Where(e=>Proxy(e.Target)==n).Select(edge=>N(pair.Key))).Distinct().ToList();
-            if(incoming.Count==0)Cap(L("入口    /    无上游节点","Input    /    No upstream node"));
-            foreach(var up in incoming)Val(T("入口"),Title(up),()=>Locate(up));
+            if(n.type=="Choice")
+            {
+                Label(list,L("选项标题","Choice title"),10,y,94,36,14,Muted);
+                void Mode(string key,string caption,int index,int width)
+                {
+                    bool on=n.choiceTitleMode==key;
+                    var b=Btn(list,caption,index,y,width,36,()=>{n.choiceTitleMode=key;Commit();},
+                        null,on?"464646":Tile,on?Teal:White,13);
+                    b.name="ChoiceTitle."+key;
+                }
+                Mode("Inherit",L("跟随全局","Default"),106,92);
+                Mode("Show",L("显示","Show"),203,64);
+                Mode("Hide",L("隐藏","Hide"),272,64);
+                y+=43;
+            }
+            if(n.type!="Entry")
+            {
+                if(incoming.Count==0)Cap(L("入口    /    无上游节点","Input    /    No upstream node"));
+                foreach(var up in incoming)Val(T("入口"),Title(up),()=>Locate(up));
+            }
             if(n.type=="Subgraph")
             {
                 Btn(list,T("进入子图"),9,y,160,38,()=>EnterGroup(n.id),"graph");
@@ -272,12 +298,12 @@ namespace Cubisc.Studio
                         foreach(var effect in opt.effects)
                         {
                             string add=VarType(effect.var)=="string"?L("追加","Append"):"+ / −";
-                            Btn(list,VariableLabel(effect.var),9,y,200,36,()=>Pick(T("变更变量"),P.variables.Select(v=>v.id),k=>SetOperand(effect,k),VariableLabel));
+                            Btn(list,VariableLabel(effect.var),9,y,200,36,()=>PickVariable(T("变更变量"),effect.var,k=>SetOperand(effect,k)));
                             Btn(list,effect.op=="Add"?add:T("赋值"),214,y,78,36,()=>{effect.op=effect.op=="Add"?"Set":"Add";Commit();});
                             Btn(list,"",298,y,36,36,()=>{opt.effects.Remove(effect);Commit();},"close");y+=42;
                             OperandField(list,effect,9,y,325);y+=46;
                         }
-                        Btn(list,T("选择后修改变量"),9,y,325,35,()=>Pick(T("修改变量"),P.variables.Select(v=>v.id),k=>opt.effects.Add(new Effect{var=k,op=VarType(k)=="string"?"Set":"Add",value=VarType(k)=="int"?1:0,floatValue=VarType(k)=="float"?1:0}),VariableLabel),"add");y+=43;
+                        Btn(list,T("选择后修改变量"),9,y,325,35,()=>PickVariable(T("修改变量"),"",k=>opt.effects.Add(new Effect{var=k,op=VarType(k)=="string"?"Set":"Add",value=VarType(k)=="int"?1:0,floatValue=VarType(k)=="float"?1:0})),"add");y+=43;
                     }
                     Btn(list,T("添加选项"),9,y,325,40,()=>{n.options.Add(new Option{id=ID(),text=T("新选项")});Commit();},"add",Accent);
                     y+=54;break;

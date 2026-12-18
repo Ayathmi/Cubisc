@@ -52,8 +52,10 @@ namespace Cubisc.Studio
                 default:return n.options.Find(o=>o.id==port)?.text??port;
             }
         }
-        static void Link(Node n,string port,string id)
+        void Link(Node n,string port,string id)
         {
+            if(!string.IsNullOrEmpty(id)&&N(id)?.type=="Entry")
+                throw new InvalidOperationException(L("故事开始节点不能作为连线目标。","The story entry cannot receive a link."));
             switch(port){
                 case "next":n.next=id;break;
                 case "then":n.then=id;break;case "else":n.@else=id;break;
@@ -102,7 +104,7 @@ namespace Cubisc.Studio
             float after=150+Mathf.Min(title.preferredWidth,title.rectTransform.rect.width);
             Label(bar,P.contentVersion,after,17,108,31,13,Muted,false,TextAnchor.MiddleCenter).name="Project.Version";
             Tool(after+118,"tune",T("项目设置"),ProjectSettingsDialog);
-            status=Label(bar,dirty?T("保存中…"):"",after+169,10,104,46,13,Muted);
+            status=Label(bar,dirty?L("未保存","Unsaved"):"",after+169,10,104,46,13,Muted);
             Tool(W-592,"undo",L("撤销   Ctrl+Z","Undo   Ctrl+Z"),()=>History(false));
             Tool(W-547,"redo",L("重做   Ctrl+Y","Redo   Ctrl+Y"),()=>History(true));
             Divider(W-493);
@@ -213,10 +215,11 @@ namespace Cubisc.Studio
             foreach(var n in P.nodes.Where(n=>(n.parent??"")==group))
             {
                 bool sub=n.type=="Subgraph";
-                var ins=inputs[n.id]=sub?StoryGraph.Inputs(P,n.id):new List<string>{n.id};
+                var ins=inputs[n.id]=sub?StoryGraph.Inputs(P,n.id):
+                    n.type=="Entry"?new List<string>():new List<string>{n.id};
                 if(sub&&ins.Count==0)
                 {
-                    var first=P.nodes.Find(a=>a.type!="Subgraph"&&Proxy(a.id)==n);
+                    var first=P.nodes.Find(a=>a.type!="Subgraph"&&a.type!="Entry"&&Proxy(a.id)==n);
                     if(first!=null)ins.Add(first.id);
                 }
                 var outs=ports[n.id]=(sub?StoryGraph.Boundary(P,n.id,false):StoryGraph.Edges(n)).ToList();
@@ -280,7 +283,7 @@ namespace Cubisc.Studio
                     Vector2 a=new Vector2(from.x+CW,from.y+104+i*31);
                     if(wiring.HasValue&&edge.Source==wiring.Value.Source&&edge.Port==wiring.Value.Port)
                         wires.lines.Add((a,pendingPoint,C(Cyan)));
-                    if(to==null)continue;
+                    if(to==null||N(edge.Target)?.type=="Entry")continue;
                     int index=inputs[to.id].IndexOf(edge.Target);
                     wires.lines.Add((a,new Vector2(to.x,to.y+104+31*Mathf.Max(index,0)),C(colors[TypeIdx(from)])));
                 }

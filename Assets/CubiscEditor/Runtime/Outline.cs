@@ -114,12 +114,15 @@ namespace Cubisc.Studio
         List<string> ReferencesFor(string kind,string id)
         {
             var refs=new List<string>();
-            string display=kind=="var"?VarName(id):null;
-            bool Uses(string text)=>display!=null&&StoryText.Contains(text,display);
+            var declaration=kind=="var"?P.variables.Find(v=>v.id==id):null;
             void Scan(List<Node> nodes,string prefix)
             {
             foreach(var n in nodes)
             {
+                // Names can be reused in other subgraphs. IDs still report an invalid cross-scope link.
+                bool Uses(string text)=>declaration!=null&&
+                    (string.IsNullOrEmpty(declaration.ownerId)||nodes==P.nodes&&declaration.ownerId==n.parent)&&
+                    StoryText.Contains(text,declaration.DisplayName);
                 string path=Title(n);
                 var parent=n.parent;
                 for(int depth=0;!string.IsNullOrEmpty(parent)&&depth<nodes.Count;depth++)

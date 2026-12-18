@@ -15,10 +15,16 @@ namespace Cubisc.Presentation
                 return new Vector2(texture.width, texture.height) *
                     Mathf.Min(stage.x / texture.width, stage.y / texture.height);
             }
+            image.uvRect = Crop(texture, stage);
+            return stage;
+        }
+
+        internal static Rect Crop(Texture texture, Vector2 stage)
+        {
+            if (!texture || stage.x <= 0 || stage.y <= 0) return new Rect(0, 0, 1, 1);
             float ratio = (stage.x / stage.y) / ((float)texture.width / texture.height);
             float u = Mathf.Min(1, ratio), v = Mathf.Min(1, 1 / ratio);
-            image.uvRect = new Rect((1 - u) * .5f, (1 - v) * .5f, u, v);
-            return stage;
+            return new Rect((1 - u) * .5f, (1 - v) * .5f, u, v);
         }
     }
 }

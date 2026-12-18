@@ -204,7 +204,7 @@ namespace Cubisc.Presentation
         {
             view.Resize(layer.rect.size);
             int ms = (int)boardMs;
-            bool hides = view.Draw(FilmTime.Frame(ms, board.fps), !paused, runner.VisualAssetId);
+            bool hides = view.Draw(FilmTime.Frame(ms, board.fps), !paused, runner.Cg.VisibleId);
             if (covered != hides) owner.SyncBackdrop(covered = hides);
             if (paused || view.waiting) return;
             if (sound)

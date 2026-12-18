@@ -12,6 +12,8 @@ namespace Cubisc.Story
     {
         public string id = "", name = "";
         public List<Node> nodes = new List<Node>();
+        // Only local declarations. An empty owner here denotes the root of the template.
+        public List<Variable> variables = new List<Variable>();
         public List<string> inputs = new List<string>();
     }
 
@@ -20,11 +22,15 @@ namespace Cubisc.Story
         static string Fresh() => "p" + Guid.NewGuid().ToString("N");
         static List<Node> CopyNodes(IEnumerable<Node> nodes)
             => JsonConvert.DeserializeObject<List<Node>>(JsonConvert.SerializeObject(nodes));
+        static List<Variable> CopyVariables(IEnumerable<Variable> variables)
+            => JsonConvert.DeserializeObject<List<Variable>>(JsonConvert.SerializeObject(variables));
 
         public static List<string> Inputs(StoryProject project, string groupId)
         {
             var root = project.nodes.Find(n => n.id == groupId);
             var children = Descendants(project, groupId);
+            foreach (var n in project.nodes)
+                if (n.type == "Entry") children.Remove(n.id);
             var result = new List<string>();
             var seen = new HashSet<string>();
             void Add(string id)
@@ -54,11 +60,22 @@ namespace Cubisc.Story
 
         // Option IDs are scoped to their owning choice. Keeping them local also
         // preserves the identity of an outlet when options have been reordered.
-        static void Remap(List<Node> nodes, Dictionary<string, string> bindings,
+        static void Remap(List<Node> nodes, List<Variable> locals, Dictionary<string, string> bindings,
             string parent, float dx, float dy)
         {
             string Find(string kind, string key)
                 => !string.IsNullOrEmpty(key) && bindings.TryGetValue(kind + key, out var mapped) ? mapped : "";
+            void Rebind(Operand operand)
+            {
+                if (!string.IsNullOrEmpty(operand?.var) && bindings.TryGetValue("V" + operand.var, out var id))
+                    operand.var = id;
+            }
+            foreach (var v in locals)
+            {
+                v.name = v.DisplayName;
+                v.id = bindings["V" + v.id];
+                v.ownerId = string.IsNullOrEmpty(v.ownerId) ? parent : bindings["N" + v.ownerId];
+            }
             foreach (var node in nodes)
             {
                 node.x += dx; node.y += dy;
@@ -70,13 +87,17 @@ namespace Cubisc.Story
                 node.exposeFallback |= !string.IsNullOrEmpty(node.fallback) && Find("N", node.fallback) == "";
                 node.fallback = Find("N", node.fallback);
                 node.textId = "";
+                Rebind(node.test);
                 foreach (var option in node.options)
                 {
                     option.target = Find("N", option.target);
                     option.textId = "";
+                    Rebind(option.condition);
+                    foreach (var effect in option.effects) Rebind(effect);
                 }
                 foreach (var step in node.steps)
                 {
+                    Rebind(step);
                     step.id = Find("S", step.id);
                     step.commandId = Find("S", step.commandId);
                     step.textId = "";
@@ -84,6 +105,7 @@ namespace Cubisc.Story
                     // to this instance, just like an ordinary internal edge.
                     foreach (var rule in step.variants)
                     {
+                        Rebind(rule.condition);
                         if (!string.IsNullOrEmpty(rule.nodeId))
                         {
                             rule.nodeId = Find("N", rule.nodeId);
@@ -104,8 +126,9 @@ namespace Cubisc.Story
             }
         }
 
-        static IEnumerable<(string kind, string id)> Keys(IEnumerable<Node> nodes)
+        static IEnumerable<(string kind, string id)> Keys(IEnumerable<Node> nodes, IEnumerable<Variable> locals)
         {
+            foreach (var v in locals) yield return ("V", v.id);
             foreach (var n in nodes)
             {
                 yield return ("N", n.id);
@@ -151,6 +174,9 @@ namespace Cubisc.Story
         {
             var members = Descendants(p, group.id);
             var nodes = CopyNodes(p.nodes.Where(n => members.Contains(n.id)));
+            var locals = CopyVariables(p.variables.Where(v => v.ownerId == group.id || members.Contains(v.ownerId)));
+            foreach (var v in locals)
+                if (v.ownerId == group.id) v.ownerId = "";
             if (!nodes.Any(n => n.type != "Subgraph")) throw new ArgumentException("请选择含有剧情节点的子图");
             if (nodes.Any(n => n.type == "Entry")) throw new ArgumentException("主入口不能保存为子图资产");
             foreach (var node in nodes)
@@ -165,15 +191,15 @@ namespace Cubisc.Story
                     reverse.Add(pair.Key.Substring(0, 1) + pair.Value, pair.Key.Substring(1));
             var local = new Dictionary<string, string>();
             instanceMap = new Dictionary<string, string>();
-            foreach (var (kind, id) in Keys(nodes))
+            foreach (var (kind, id) in Keys(nodes, locals))
             {
                 var key = reverse.TryGetValue(kind + id, out var existing) ? existing : Fresh();
                 local.Add(kind + id, key);
                 instanceMap.Add(kind + key, id);
             }
             var inputs = Inputs(p, group.id).Select(id => local["N" + id]).ToList();
-            Remap(nodes, local, "", -group.x, -group.y);
-            return new SubgraphAsset { id = assetId, name = name, nodes = nodes, inputs = inputs };
+            Remap(nodes, locals, local, "", -group.x, -group.y);
+            return new SubgraphAsset { id = assetId, name = name, nodes = nodes, variables = locals, inputs = inputs };
         }
 
         public static SubgraphAsset SaveSubgraph(StoryProject p, string groupId, string name)
@@ -214,11 +240,11 @@ namespace Cubisc.Story
         }
 
         static List<Node> Materialize(SubgraphAsset asset, Node root, IEnumerable<Node> old,
-            out Dictionary<string, string> bindings)
+            IEnumerable<Variable> previousLocals, out List<Variable> locals, out Dictionary<string, string> bindings)
         {
-            var available = new HashSet<string>(Keys(old).Select(t => t.kind + t.id));
+            var available = new HashSet<string>(Keys(old, previousLocals).Select(t => t.kind + t.id));
             bindings = new Dictionary<string, string>();
-            foreach (var (kind, key) in Keys(asset.nodes))
+            foreach (var (kind, key) in Keys(asset.nodes, asset.variables))
             {
                 string id = root.prefabBindings != null &&
                             root.prefabBindings.TryGetValue(kind + key, out var existing) &&
@@ -226,7 +252,8 @@ namespace Cubisc.Story
                 bindings.Add(kind + key, id);
             }
             var nodes = CopyNodes(asset.nodes);
-            Remap(nodes, bindings, root.id, root.x, root.y);
+            locals = CopyVariables(asset.variables);
+            Remap(nodes, locals, bindings, root.id, root.x, root.y);
             return nodes;
         }
 
@@ -243,10 +270,11 @@ namespace Cubisc.Story
             }
             var root = new Node { id = Fresh(), type = "Subgraph", title = asset.name, parent = parent ?? "",
                 x = x, y = y, prefabId = asset.id };
-            var nodes = Materialize(asset, root, Array.Empty<Node>(), out var bindings);
+            var nodes = Materialize(asset, root, Array.Empty<Node>(), Array.Empty<Variable>(), out var locals, out var bindings);
             root.prefabBindings = bindings;
             p.nodes.Add(root);
             p.nodes.AddRange(nodes);
+            p.variables.AddRange(locals);
             return root;
         }
 
@@ -267,7 +295,9 @@ namespace Cubisc.Story
         static Action PlanUpdate(StoryProject p, SubgraphAsset asset, Node root)
         {
             var previous = Descendants(p, root.id);
-            var nodes = Materialize(asset, root, p.nodes.Where(n => previous.Contains(n.id)), out var bindings);
+            bool Owned(Variable v) => v.ownerId == root.id || previous.Contains(v.ownerId);
+            var nodes = Materialize(asset, root, p.nodes.Where(n => previous.Contains(n.id)),
+                p.variables.Where(Owned), out var locals, out var bindings);
             var byId = nodes.ToDictionary(n => n.id);
             const string disconnected = "更新会移除其他实例的已连接端口，请先断开连线或解除关联";
             foreach (var input in Boundary(p, root.id, true))
@@ -284,6 +314,8 @@ namespace Cubisc.Story
             {
                 p.nodes.RemoveAll(n => previous.Contains(n.id));
                 p.nodes.AddRange(nodes);
+                p.variables.RemoveAll(Owned);
+                p.variables.AddRange(locals);
                 root.prefabBindings = bindings;
             };
         }
@@ -301,13 +333,15 @@ namespace Cubisc.Story
             var next = Capture(p, source, asset.id, asset.name, out var bindings);
             var plans = new List<Action>();
             // Linked instances can also live inside another asset's definition.
-            foreach (var scene in new[] { p }.Concat(p.subgraphs.Select(a => new StoryProject { nodes = a.nodes })))
+            foreach (var scene in new[] { p }.Concat(p.subgraphs.Select(a =>
+                new StoryProject { nodes = a.nodes, variables = a.variables })))
                 foreach (var target in scene.nodes)
                     if (target != source && target.prefabId == asset.id)
                         plans.Add(PlanUpdate(scene, next, target));
             source.prefabBindings = bindings;
             foreach (var plan in plans) plan();
             asset.nodes = next.nodes;
+            asset.variables = next.variables;
             asset.inputs = next.inputs;
             return plans.Count;
         }
@@ -321,7 +355,8 @@ namespace Cubisc.Story
             {
                 if (string.IsNullOrWhiteSpace(asset?.id) || !ids.Add(asset.id) ||
                     string.IsNullOrWhiteSpace(asset.name) || !names.Add(asset.name) ||
-                    asset.nodes == null || asset.inputs == null || asset.inputs.Count == 0 ||
+                    asset.nodes == null || asset.variables == null || asset.variables.Contains(null) ||
+                    asset.inputs == null || asset.inputs.Count == 0 ||
                     asset.nodes.Any(n => n == null || n.type == "Entry" || n.steps == null ||
                         n.options == null || n.options.Contains(null)))
                 {
@@ -333,7 +368,8 @@ namespace Cubisc.Story
             {
                 if (string.IsNullOrEmpty(node.prefabId)) continue;
                 if (node.type != "Subgraph" || !ids.Contains(node.prefabId) || node.prefabBindings == null ||
-                    node.prefabBindings.Any(pair => pair.Key.Length < 2 || pair.Key[0] != 'N' && pair.Key[0] != 'S' ||
+                    node.prefabBindings.Any(pair => pair.Key.Length < 2 ||
+                        pair.Key[0] != 'N' && pair.Key[0] != 'S' && pair.Key[0] != 'V' ||
                         string.IsNullOrEmpty(pair.Value)))
                 {
                     errors.Add(node.id + " 子图实例未正确关联到资产");
@@ -356,12 +392,24 @@ namespace Cubisc.Story
                 }
                 // Templates have open output sockets by design. Supply a synthetic
                 // terminal only on the validation copy, never on the stored definition.
-                var graph = new StoryProject { projectId = p.projectId, variables = p.variables,
+                var graph = new StoryProject { projectId = p.projectId,
+                    variables = p.variables.FindAll(v => string.IsNullOrEmpty(v.ownerId)),
                     assets = p.assets, boards = p.boards, nodes = CopyNodes(asset.nodes), entry = Fresh() };
+                // Resolve template-root locals under a synthetic subgraph. They must
+                // never become global when validating a nested instance.
+                var root = Fresh();
+                var locals = CopyVariables(asset.variables);
+                foreach (var v in locals)
+                    if (string.IsNullOrEmpty(v.ownerId)) v.ownerId = root;
+                graph.variables.AddRange(locals);
                 var end = Fresh();
                 foreach (var n in graph.nodes)
+                {
+                    if (string.IsNullOrEmpty(n.parent)) n.parent = root;
                     foreach (var e in Edges(n))
                         if (string.IsNullOrEmpty(e.Target)) SetOutput(n, e.Port, end);
+                }
+                graph.nodes.Add(new Node { id = root, type = "Subgraph" });
                 graph.nodes.Add(new Node { id = graph.entry, type = "Entry", next = asset.inputs[0] });
                 graph.nodes.Add(new Node { id = end, type = "End" });
                 foreach (var issue in StoryValidation.Check(graph)) errors.Add(title + issue);

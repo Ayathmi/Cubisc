@@ -30,7 +30,8 @@ namespace Cubisc.Story
         public string Error { get; private set; } = "";
         public List<Option> Options { get; } = new List<Option>();
         public long Visit { get; private set; }
-        public string VisualAssetId { get; private set; } = "";
+        public CgTransition Cg { get; private set; } = new CgTransition();
+        public string VisualAssetId => Cg.AssetId;
         public SceneFade Scene { get; private set; } = new SceneFade();
         public string SceneAssetId => Scene.AssetId;
         public float SceneOpacity => Scene.Opacity;
@@ -40,6 +41,7 @@ namespace Cubisc.Story
         {
             Scene.Tick(deltaSeconds);
             Portraits.Tick(deltaSeconds);
+            Cg.Tick(deltaSeconds);
         }
         public Step Cast { get; private set; }
         public string Focus { get; private set; } = "";
@@ -75,10 +77,12 @@ namespace Cubisc.Story
                         throw new InvalidOperationException("变量 ID 为空或重复");
                     if (!StoryValidation.ValidDeclaration(v))
                         throw new InvalidOperationException("变量类型、范围或初值无效 " + v.id);
-                    if (!StoryText.ValidName(v.DisplayName) || names.ContainsKey(v.DisplayName))
+                    if (!string.IsNullOrEmpty(v.ownerId) &&
+                        (!nodes.TryGetValue(v.ownerId, out var owner) || owner.type != "Subgraph"))
+                        throw new InvalidOperationException("局部变量没有有效的所属子图 " + v.id);
+                    if (!names.Add(v))
                         throw new InvalidOperationException("变量名称无效或重复 " + v.DisplayName);
                     declarations.Add(v.id, v);
-                    names.Add(v.DisplayName, v);
                     live.Initialize(v);
                 }
                 if (initialValues != null)
@@ -134,7 +138,7 @@ namespace Cubisc.Story
                 {
                     topLayer = clip.layer;
                     last = clip.startMs;
-                    VisualAssetId = clip.assetId;
+                    Cg.Set(clip.assetId);
                 }
         }
 
@@ -143,8 +147,7 @@ namespace Cubisc.Story
             if (Ended || Step == null) return;
             switch (Step.op)
             {
-                case "ShowCG": VisualAssetId = Step.assetId; break;
-                case "HideCG": VisualAssetId = ""; break;
+                case "ShowCG": case "HideCG": Cg.Change(Step); break;
                 case "StopStoryboard": FinishBackgroundBoard(false); break;
                 case "StopVideo": FinishBackgroundVideo(); break;
                 case "PlayStoryboard":
@@ -179,7 +182,7 @@ namespace Cubisc.Story
             if (option == null) return false;
             try
             {
-                if (!Available(option, live)) return false;
+                if (!Available(option, live, Current)) return false;
                 Resolve(option.target);
                 if (option.effects == null) throw new InvalidOperationException("选项缺少效果列表");
                 // Failure in a later effect must not commit any earlier changes.
@@ -278,15 +281,15 @@ namespace Cubisc.Story
                 if (earlier == null || StageInstruction(earlier)) continue;
                 switch (earlier.op)
                 {
-                    case "ShowCG": VisualAssetId = earlier.assetId; break;
-                    case "HideCG": VisualAssetId = ""; break;
+                    case "ShowCG": Cg.Set(earlier.assetId); break;
+                    case "HideCG": Cg.Set(""); break;
                 }
             }
             Portraits.SetFocus(Focus, true);
         }
 
-        static bool Available(Option option, VariableSet values)
-            => option != null && (string.IsNullOrEmpty(option.condition?.var) || Evaluate(option.condition, values));
+        bool Available(Option option, VariableSet values, Node owner)
+            => option != null && (string.IsNullOrEmpty(option.condition?.var) || Evaluate(option.condition, values, owner));
 
         void Pump()
         {
@@ -309,12 +312,12 @@ namespace Cubisc.Story
                         Enter(Current.next);
                         break;
                     case "If":
-                        Enter(Evaluate(Current.test, live) ? Current.then : Current.@else);
+                        Enter(Evaluate(Current.test, live, Current) ? Current.then : Current.@else);
                         break;
                     case "Choice":
                         if (Current.options == null) throw new InvalidOperationException("缺少选项列表");
                         foreach (var item in Current.options)
-                            if (Available(item, live)) Options.Add(item);
+                            if (Available(item, live, Current)) Options.Add(item);
                         if (Options.Count > 0) return;
                         Enter(Current.fallback);
                         break;

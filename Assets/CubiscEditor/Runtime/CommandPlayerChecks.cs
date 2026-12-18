@@ -23,7 +23,6 @@ namespace Cubisc.Studio
             var oldUndo=undo.ToArray();var oldRedo=redo.ToArray();
             var before=baseline;
             bool unsaved=dirty;
-            float due=saveTime;
             try
             {
                 Project=JsonConvert.DeserializeObject<StoryProject>(ToJson(original));
@@ -108,23 +107,91 @@ namespace Cubisc.Studio
                     Preview(id);
                     float deadline=Time.realtimeSinceStartup+10;
                     while(!film.enabled && Time.realtimeSinceStartup<deadline)await UniTask.NextFrame();
-                    Require(preview.Step?.id=="one" && backdrop.enabled && player && film.enabled,"movie decoded behind dialogue");
+                    Require(preview.Step?.id=="one" && dialogue.CgImage.enabled && player && film.enabled,"movie decoded behind dialogue");
                     var live=player;
                     dialogue.FinishTyping();Advance();
-                    Require(preview.Step?.id=="two" && !backdrop.enabled && player==live,"persistent video across CG hide");
+                    Require(preview.Step?.id=="two" && !dialogue.CgImage.enabled && player==live,"persistent video across CG hide");
                     await UniTask.NextFrame();
                     dialogue.FinishTyping();Advance();
                     Require(preview.Step?.id=="three" && !player && preview.BackgroundVideo==null,"interrupt video");
+                    Dismiss();
+                    await CheckCgAuthoring(block, cover, capture);
                 }
                 Debug.Log("CUBISC_COMMAND_LAYERS_PASS");
             }
             finally
             {
                 Dismiss();
-                Project=original;baseline=before;dirty=unsaved;saveTime=due;
+                Project=original;baseline=before;dirty=unsaved;
                 undo.Clear();undo.AddRange(oldUndo);redo.Clear();redo.AddRange(oldRedo);
                 SelectOnly(origin);RefreshGraph();
             }
+        }
+
+        async UniTask CheckCgAuthoring(Node block, Media source, Func<string,UniTask> capture)
+        {
+            void Check(bool ok, string name)
+            {
+                if (!ok) throw new InvalidOperationException("CG check failed: " + name);
+            }
+            void Tap(Transform root, string name)
+            {
+                var b = root.GetComponentsInChildren<Button>().FirstOrDefault(item => item.name == name);
+                Check(b, name);
+                b.onClick.Invoke();
+            }
+            var args = Environment.GetCommandLineArgs();
+            int art = Array.IndexOf(args, "-cubiscDialogueCheck");
+            if (art >= 0)
+            {
+                source = store.ImportAsset(folder, System.IO.Path.Combine(args[art + 1], "scene.png"));
+                if (!P.assets.Exists(a => a.id == source.id)) P.assets.Add(source);
+            }
+            var show = new Step { id = "cg.show", op = "ShowCG" };
+            var hide = new Step { id = "cg.hide", op = "HideCG" };
+            block.steps.Clear();
+            block.steps.AddRange(new[] { show, new Step { id="cg.line", text="灯亮了。" },
+                hide, new Step { id="cg.after", text="画面消失了。" } });
+            revealCommand = show.id;
+            baseline = EditSnapshot(P);
+            RefreshGraph();
+            Tap(inspectorContent, "CG.Image");
+            await capture("CGPicker");
+            Tap(popup, "Image." + source.id);
+            Check(show.assetId == source.id, "select thumbnail");
+            Tap(inspectorContent, "CG.Preset." + show.id);
+            Tap(popup, CgPresetName("Checker"));
+            var field = inspectorContent.GetComponentsInChildren<InputField>().Single(f => f.name == "Duration.Seconds");
+            field.onEndEdit.Invoke("0.8");
+            Tap(inspectorContent, "CG.Preset." + hide.id);
+            Tap(popup, CgPresetName("Vertical"));
+            Check(show.cgTransition == "Checker" && show.durationMs == 800 && hide.cgTransition == "Vertical" &&
+                hide.durationMs == 500, "independent transitions");
+            await capture("CGSettings");
+            foreach (var mode in new[] { "Checker", "Brush", "Black", "White", "Radial", "Horizontal", "Vertical" })
+            {
+                show.cgTransition = hide.cgTransition = mode;
+                Preview(block.id, show.id);
+                frozen = true;
+                dialogue.TickScene(.4f);
+                dialogue.FinishTyping();
+                var layer = dialogue.CgImage;
+                Check(layer.enabled && layer.material.IsKeywordEnabled("CUBISC_CG") &&
+                    layer.material.GetVector("_Effects").y == .5f && preview.Cg.Preset == mode, "enter " + mode);
+                if (mode == "Checker" || mode == "Brush") await capture("CG" + mode);
+                dialogue.TickScene(.4f);
+                Check(layer.enabled && !preview.Cg.Playing && layer.texture == LoadImage(source.id), "settled " + mode);
+                preview.Advance();
+                RenderPreview(false);
+                frozen = true;
+                dialogue.TickScene(.25f);
+                Check(preview.Cg.PreviousId == source.id && dialogue.CgImage.enabled &&
+                    dialogue.CgImage.material.GetVector("_Effects").w == 0, "exit " + mode);
+                dialogue.TickScene(.25f);
+                Check(!dialogue.CgImage.enabled && !preview.Cg.Playing, "hidden " + mode);
+                Dismiss();
+            }
+            Debug.Log("CUBISC_CG_PASS thumbnail picker, seconds, 7 entrances and exits");
         }
     }
 }

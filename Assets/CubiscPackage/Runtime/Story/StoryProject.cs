@@ -27,6 +27,10 @@ namespace Cubisc.Story
         public string textColor = "FFFFFF", speakerColor = "6BE1DF", optionColor = "FFFFFF";
         public int fontSize = 30, optionFontSize = 26, dialogHeight = 240, optionWidth = 800;
         public int sceneFadeInMs = 350, sceneFadeOutMs = 350;
+        public bool showChoiceTitle = true;
+
+        public bool ShowsTitle(Node choice) => choice.choiceTitleMode == "Show" ||
+            (choice.choiceTitleMode == "Inherit" && showChoiceTitle);
     }
 
     [Serializable]
@@ -50,6 +54,7 @@ namespace Cubisc.Story
         [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
         public Dictionary<string, string> prefabBindings;
         public bool exposeFallback;
+        public string choiceTitleMode = "Inherit";
         public float x, y;
         public string next = "", fallback = "", then = "", @else = "";
         public string text = "", textId = "";
@@ -66,6 +71,8 @@ namespace Cubisc.Story
         [Newtonsoft.Json.JsonIgnore]
         public string DisplayName => string.IsNullOrWhiteSpace(name) ? id : name;
         public string id = "", type = "int", scope = "run";
+        // Lifetime is one run. Empty owner = global, otherwise the exact subgraph instance ID.
+        public string ownerId = "";
         public int @default, min = -100, max = 100;
         public float floatDefault, floatMin = -100, floatMax = 100;
         public string stringDefault = "";
@@ -121,6 +128,8 @@ namespace Cubisc.Story
         public string id = "", op = "Say", speaker = "", text = "", textId = "";
         public List<DialogueVariant> variants = new List<DialogueVariant>();
         public string assetId = "", boardId = "", lane = "SFX", policy = "Queue", wait = "Accepted";
+        // ShowCG and HideCG have independent presets and use durationMs for total transition time.
+        public string cgTransition = "None";
         // SetScene takes an image in assetId. SetCast replaces the row from left
         // to right. An empty image ID or empty row clears just that layer.
         // A negative duration inherits the project setting. Zero cuts immediately.

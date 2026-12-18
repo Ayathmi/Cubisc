@@ -77,6 +77,14 @@ namespace Cubisc.Studio
             Ink(L("台词", "Dialogue"), "TextColor", ui.textColor, v => ui.textColor = v);
             y += 8;
             Heading(L("选项", "Choices"));
+            Label(list, L("选项节点标题", "Choice title"), left, y, 119, 36, 14, Muted);
+            var titleToggle = Btn(list, ui.showChoiceTitle ? L("显示","Show") : L("隐藏","Hide"),
+                left + 120, y, 116, 36, () => { ui.showChoiceTitle = !ui.showChoiceTitle; Commit(); },
+                ui.showChoiceTitle ? "check" : null);
+            titleToggle.name = "Skin.ChoiceTitle";
+            BindTip(titleToggle, L("显示选项节点标题","Show choice titles"),
+                L("控制选项上方的节点名称。可在单个选择分支的节点信息中覆盖。","Each choice can override this default in Node info."), "nodeChoice");
+            y += 44;
             ImageField(L("选项底图", "Choice art"), "Option", ui.optionAssetId, id => ui.optionAssetId = id);
             ImageField(L("选项悬停", "Hover art"), "Hover", ui.optionHoverAssetId, id => ui.optionHoverAssetId = id);
             Pixels(L("宽度   px", "Width   px"), "OptionWidth", ui.optionWidth, 280, 1680, v => ui.optionWidth = v);
@@ -207,7 +215,7 @@ namespace Cubisc.Studio
                 }
                 if (mode == 2)
                 {
-                    render.Options(L("点灯吗？", "Light the lamp?"), new[]
+                    render.Options(P.ui.showChoiceTitle ? L("点灯吗？", "Light the lamp?") : "", new[]
                     {
                         new Option { id = "light", text = L("点灯", "Light it") },
                         new Option { id = "wait", text = L("等待", "Wait") }

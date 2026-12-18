@@ -18,7 +18,7 @@ namespace Cubisc.Transfer
         private const string Story = "story.json";
         private const string Locale = "locales/zh-CN.json";
         // Protocol feature level, separate from the Unity package version.
-        private static readonly Version Runtime = new Version(3, 3, 0);
+        private static readonly Version Runtime = new Version(3, 4, 0);
         private const int Schema = 3;
         private const long MaxJson = 32L << 20, MaxTotal = 8L << 30;
         private const int MaxEntries = 10000;

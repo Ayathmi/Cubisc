@@ -22,6 +22,78 @@ namespace Cubisc.Studio
                 await UniTask.NextFrame(PlayerLoopTiming.LastPostLateUpdate);
         }
 
+        async UniTask CheckEditorChanges(Action<string> click, Func<string,UniTask> capture)
+        {
+            void Require(bool ok,string test)
+            {
+                if(!ok)throw new InvalidOperationException("Studio 0.4.4: "+test);
+            }
+            var data=TemplateStory(2,out var choice);
+            data.title="灯塔值班室";
+            var path=store.Create(data);
+            OpenProject(path);
+            Require(inputs[P.entry].Count==0 && !targets.ContainsValue(P.entry),"entry is output-only");
+            var scene=N("scene");
+            var original=scene.next;
+            scene.next=P.entry;
+            Require(StoryGraph.Validate(P).Any(e=>e.Contains(scene.id+" / next")),"invalid entry edge rejected");
+            scene.next=original;
+            SelectOnly(scene.id);
+            int count=P.nodes.Count;
+            Duplicate();
+            Require(P.nodes.Count==count+1 && Focused.id!=scene.id && dirty,"duplicate node");
+            History(false);
+            Require(!dirty && P.nodes.Count==count,"undo restores saved state");
+            scene=N("scene");
+            var wait=new Step{id="fractional",op="Wait",durationMs=1000};
+            scene.steps.Insert(0,wait);
+            SelectOnly(scene.id);revealCommand=wait.id;Commit();
+            var field=inspectorContent.GetComponentsInChildren<InputField>().Single(f=>f.name=="Duration.Seconds");
+            Require(field.text=="1","wait uses seconds");
+            field.onEndEdit.Invoke("1.375");
+            Require(wait.durationMs==1375 && field.text=="1.375","fractional seconds");
+            Preview(scene.id,wait.id);frozen=true;
+            await UniTask.NextFrame();
+            await UniTask.NextFrame();
+            Require(cueLength==1375 && cueReadout.text.Contains("1.375 秒"),"wait preview uses seconds");
+            Dismiss();
+
+            SelectOnly(choice);section="skin";EditorPage();
+            click("Skin.ChoiceTitle");
+            Require(!P.ui.showChoiceTitle,"skin default off");
+            void CheckTitle(bool expected)
+            {
+                Preview(choice);
+                Require(preview.Options.Count==2 && (bool)previewStage.Find("Choices/Question")==expected &&
+                    (bool)previewStage.Find("Choices/Question background")==expected,"choice heading and plate");
+            }
+            CheckTitle(false);await capture("ChoiceNoTitle");Dismiss();
+            click("ChoiceTitle.Show");CheckTitle(true);Dismiss();
+            click("Skin.ChoiceTitle");
+            click("ChoiceTitle.Hide");CheckTitle(false);Dismiss();
+            click("ChoiceTitle.Inherit");CheckTitle(true);Dismiss();
+            click("ChoiceTitle.Hide");
+            await capture("ChoiceSettings");
+            ReturnHome();
+            Require(leavePrompt && !WantsToQuit(),"second quit blocked");
+            await capture("SaveBeforeLeaving");
+            click("Leave.Cancel");
+            Require(!leavePrompt && P!=null && dirty && store.Open(path).nodes.Single(n=>n.id=="scene").steps[0].op=="Say",
+                "cancel keeps unsaved document");
+            ReturnHome();click("Leave.Yes");
+            Require(P==null && !dirty && store.Open(path).nodes.Single(n=>n.id=="scene").steps[0].durationMs==1375,"save on return");
+            OpenProject(path);
+            Require(N(choice).choiceTitleMode=="Hide","saved choice override");
+            P.title="discard";Commit(false);
+            var revision=P.revisionId;
+            FlushEdits();
+            ReturnHome();click("Leave.No");
+            Require(store.Open(path).title==data.title && store.Open(path).revisionId==revision,"discard leaves disk unchanged");
+            store.DeleteProject(path,data.projectId,revision);
+            Home();
+            Debug.Log("CUBISC_EDITOR_044_PASS entry, duplicate, saved state, wait seconds, choice titles, save, discard and cancel");
+        }
+
         // Opt-in Player regression check. Never use the author's workspace or open external programs.
         async UniTask RunSelfCheck()
         {
@@ -99,6 +171,7 @@ namespace Cubisc.Studio
                 Click("next");await UniTask.Delay(400,ignoreTimeScale:true);
                 Expect(strip.anchoredPosition.x<startX-50,"animated template carousel");Click("back");
                 await CheckUnityAudio();
+                await CheckEditorChanges(Click, Capture);
                 for(int i=0;i<types.Length;i++)
                 {
                     var template=TemplateStory(i,out string focusId);
@@ -255,12 +328,24 @@ namespace Cubisc.Studio
                 Clear(toast);English=true;Redraw();Expect(TypeName(2)=="Choice","locale");await Capture("GraphEnglish");
                 English=false;Redraw();
                 await CheckTimelineFrames(Capture);
-                ReturnHome();
+                // Test the native Windows quit veto while a document is dirty.
+                P.title += " (unsaved)";
+                Commit(false);
+                Application.Quit(3);
+                float deadline = Time.realtimeSinceStartup + 3;
+                while(!leavePrompt && Time.realtimeSinceStartup < deadline) await UniTask.NextFrame();
+                Expect(leavePrompt && dirty,"native close waits for the author's decision");
+                Click("Leave.Cancel");
+                Expect(!leavePrompt && dirty,"cancel native close");
+                ReturnHome();Click("Leave.No");
+                Expect(pageName=="home" && P==null && !dirty,"discard on return");
+                Debug.Log("CUBISC_NATIVE_QUIT_PASS");
                 Debug.Log("CUBISC_STUDIO_SELF_CHECK_PASS");
                 Application.Quit(0);
             }
             catch(Exception e)
             {
+                quitApproved=true;
                 Debug.LogException(e);
                 Application.Quit(2);
             }

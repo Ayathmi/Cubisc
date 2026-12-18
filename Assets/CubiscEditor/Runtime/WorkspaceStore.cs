@@ -121,7 +121,8 @@ namespace Cubisc.Studio
                 string.IsNullOrWhiteSpace(p.projectId))
                 throw new InvalidDataException("项目缺少必需字段");
             if(p.subgraphs.Exists(a=>a==null||string.IsNullOrWhiteSpace(a.id)||string.IsNullOrWhiteSpace(a.name)||
-                a.nodes==null||a.inputs==null||a.nodes.Exists(n=>n?.steps==null||n.options==null)))
+                a.nodes==null||a.inputs==null||a.variables==null||a.variables.Contains(null)||
+                a.nodes.Exists(n=>n?.steps==null||n.options==null)))
                 throw new InvalidDataException("项目包含无效的子图资产");
             foreach (var asset in p.assets)
             {

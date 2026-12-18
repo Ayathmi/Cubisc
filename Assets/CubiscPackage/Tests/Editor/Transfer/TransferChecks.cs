@@ -51,12 +51,14 @@ namespace Cubisc.Transfer.Tests
                 CheckRoute(story, "share", 2, "together");
                 CheckRoute(story, "leave", -1, "alone");
                 CheckReceiver(root, samplePath, source, story);
+                story.nodes.Single(n => n.id == "umbrella").choiceTitleMode = "Show";
                 story.variables[0].name = "同行意愿";
                 story.variables.Add(new Variable { id = "who", name = "name", type = "string", stringDefault = "林" });
                 story.variables.Add(new Variable { id = "cost", type = "float", floatDefault = 2.75f });
                 story.revisionId = 23;
                 story.ui = new DialogueSkin
                 {
+                    showChoiceTitle = false,
                     dialogAssetId = "image", optionAssetId = "image", optionHoverAssetId = "image",
                     textColor = "EEDDFF", speakerColor = "CCAABB", optionColor = "FFDD99",
                     fontSize = 36, optionFontSize = 32, dialogHeight = 210, optionWidth = 920
@@ -85,6 +87,7 @@ namespace Cubisc.Transfer.Tests
                 FilmTime.Write(board.clips[0],0,28,17);
                 board.name="雨幕 / 改名";
                 var group = StoryGraph.Group(story, new List<string> { "platform", "umbrella" });
+                story.variables.Single(v => v.id == "cost").ownerId = group.id;
                 story.title = "雨夜站台 · 工作区";
                 speech.text = "一起走吗？";
                 var prefab=StoryGraph.SaveSubgraph(story,group.id,"出发");
@@ -93,7 +96,7 @@ namespace Cubisc.Transfer.Tests
                 using (var manifest = new StreamReader(archive.GetEntry("manifest.json").Open()))
                 {
                     string text = manifest.ReadToEnd();
-                    Require(text.Contains("\"minRuntime\":\"3.3.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
+                    Require(text.Contains("\"minRuntime\":\"3.4.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
                     using var locale = new StreamReader(archive.GetEntry("locales/zh-CN.json").Open());
                     string translations = locale.ReadToEnd();
                     Require(translations.Contains("variant.say.ask.discount") && translations.Contains(speech.variants[0].text),
@@ -104,6 +107,11 @@ namespace Cubisc.Transfer.Tests
                 var imported = StoryTransfer.Import(output, copy);
                 Require(imported.title == story.title, "project title");
                 var ui = imported.ui;
+                var question = imported.nodes.Single(n => n.id == "umbrella");
+                Require(!ui.showChoiceTitle && question.choiceTitleMode == "Show" && ui.ShowsTitle(question),
+                    "choice title overrides survive export");
+                Require(imported.subgraphs.Single().nodes.Any(n => n.type == "Choice" && n.choiceTitleMode == "Show"),
+                    "choice title kept in subgraph asset");
                 Require(ui.dialogAssetId == "image" && ui.optionAssetId == "image" && ui.optionHoverAssetId == "image" &&
                     ui.textColor == "EEDDFF" && ui.speakerColor == "CCAABB" && ui.optionColor == "FFDD99" &&
                     ui.fontSize == 36 && ui.optionFontSize == 32 && ui.dialogHeight == 210 && ui.optionWidth == 920,
@@ -134,6 +142,11 @@ namespace Cubisc.Transfer.Tests
                 CheckRoute(imported, "leave", -1, "alone");
                 var instance = StoryGraph.InstantiateSubgraph(imported, prefab.id, "", 20, 50);
                 var replay = new StoryRunner(imported, instance.id);
+                var copiedCost = imported.variables.Single(v => v.ownerId == instance.id && v.DisplayName == "cost");
+                Require(imported.variables.Single(v => v.id == "cost").ownerId == group.id &&
+                    copiedCost.id != "cost" && !replay.TrySetValue("cost", "6") &&
+                    replay.SpeechText == "林，只要 2.75 元。" && replay.TrySetValue(copiedCost.id, "6") &&
+                    replay.SpeechText == speech.text, "local float and variant stay scoped after handoff");
                 Require(replay.SceneAssetId == "image" && replay.Cast.id != run.Cast.id &&
                     replay.Cast.cast[0].name == "林" && replay.Focus == "林", "independent stage in imported subgraph");
                 replay.Cast.cast[0].height = 115;

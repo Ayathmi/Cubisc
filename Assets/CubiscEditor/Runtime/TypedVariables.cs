@@ -20,41 +20,64 @@ namespace Cubisc.Studio
         string VariableLabel(string id) => string.IsNullOrEmpty(id) ? T("选择变量") :
             VarName(id) + "  ·  " + TypeLabel(VarType(id));
 
-        void VariableDialog(Variable existing = null)
+        static string TypeIcon(string type) => type switch
         {
-            var d = Dialog(T(existing == null ? "新建变量" : "重命名变量"), 532, 290);
+            "string" => "varString",
+            "float" => "varFloat",
+            _ => "varInt"
+        };
+
+        static string ScopeName(Variable variable) => string.IsNullOrEmpty(variable.ownerId)
+            ? L("全局", "Global") : L("局部", "Local");
+
+        void VariableDialog(Variable existing = null, Action<string> onCreated = null)
+        {
+            bool canChooseScope = existing == null && !string.IsNullOrEmpty(group);
+            int extra = canChooseScope ? 52 : 0;
+            var d = Dialog(T(existing == null ? "新建变量" : "重命名变量"), 532, 290 + extra);
             string type = existing?.type ?? "int";
+            string owner = existing?.ownerId ?? "";
             var name = Edit(d, existing?.DisplayName ?? "", 24, 64, 484, 41, null, L("变量名", "Variable name"));
             name.name = "Variable.Name";
-            if (existing == null)
+            void SelectionRow(string row, string prefix, float y, string[] keys, Func<string, string> caption, Action<string> select)
             {
-                const float width = 156, height = 38, gap = 8, gutter = 36;
-                var tabs = RectAt(d, "Types", 24, 118, 3 * width + 2 * gap, height);
+                const float height = 38, gap = 8, gutter = 36;
+                float width = (484 - (keys.Length - 1) * gap) / keys.Length;
+                var tabs = RectAt(d, row, 24, y, 484, height);
                 RectTransform selected = null;
-                foreach (var key in new[] { "int", "float", "string" })
+                foreach (var key in keys)
                 {
                     // Hover/press tint belongs to the button. Only the selection layer changes.
                     RectTransform mark = null;
                     var btn = Btn(tabs, "", (width + gap) * tabs.childCount, 0, width, height, () =>
                     {
-                        if (key == type) return;
+                        if (selected == mark) return;
                         selected.gameObject.SetActive(false);
-                        type = key;
+                        select(key);
                         selected = mark;
                         selected.gameObject.SetActive(true);
                     });
-                    btn.name = "Variable.Type." + key;
+                    btn.name = prefix + key;
                     mark = Box(btn, 0, 0, width, height, "FFFFFF24", "rounded");
                     mark.name = "Selection";
                     Icon(mark, "check", 11, (height - 18) / 2, 18, Teal);
-                    mark.gameObject.SetActive(key == type);
-                    if (key == type) selected = mark;
-                    Label(btn, TypeLabel(key), gutter, 0, width - 2 * gutter, height, 14, White, false, TextAnchor.MiddleCenter);
+                    mark.gameObject.SetActive(key == keys[0]);
+                    if (key == keys[0]) selected = mark;
+                    if (row == "Types") Icon(btn, TypeIcon(key), width - 30, 10, 18);
+                    Label(btn, caption(key), gutter, 0, width - 2 * gutter, height, 14, White, false, TextAnchor.MiddleCenter);
                 }
+            }
+            if (existing == null)
+            {
+                SelectionRow("Types", "Variable.Type.", 118, new[] { "int", "float", "string" }, TypeLabel, key => type = key);
+                if (canChooseScope)
+                    SelectionRow("Scopes", "Variable.Scope.", 170, new[] { "Global", "Local" },
+                        key => key == "Global" ? L("全局变量", "Global variable") : L("局部变量", "Local variable"),
+                        key => owner = key == "Global" ? "" : group);
             }
             else Label(d, L("重命名会同步更新对白、选项和子图中的占位符。",
                 "Renaming updates placeholders in dialogue, choices and subgraphs."), 25, 117, 482, 40, 14, Muted, false, TextAnchor.MiddleLeft, true);
-            var tip = Label(d, "", 25, 167, 482, 39, 14, Muted);
+            var tip = Label(d, "", 25, 167 + extra, 482, 39, 14, Muted);
             void Explain(string value)
             {
                 var token = "{" + (string.IsNullOrWhiteSpace(value) ? "name" : value.Trim()) + "}";
@@ -62,17 +85,21 @@ namespace Cubisc.Studio
             }
             Explain(name.text);
             name.onValueChanged.AddListener(Explain);
-            Btn(d, T("取消"), 282, 226, 104, 40, Dismiss);
-            Btn(d, T("确定"), 396, 226, 112, 40, () =>
+            Btn(d, T("取消"), 282, 226 + extra, 104, 40, Dismiss);
+            Btn(d, T("确定"), 396, 226 + extra, 112, 40, () =>
             {
                 var next = name.text.Trim();
-                if (next.Length == 0 || next.Contains("{") || next.Contains("}") ||
-                    P.variables.Any(v => v != existing && string.Equals(v.DisplayName, next, StringComparison.OrdinalIgnoreCase)))
+                if (!StoryGraph.CanName(P, owner, next, existing))
                 {
-                    Notify(L("请输入唯一的变量名，不可含有花括号。", "Use a unique name without braces."), true);
+                    Notify(L("变量名不能为空、重复或包含花括号。", "Use a unique, non-empty name without braces."), true);
                     return;
                 }
-                if (existing == null) P.variables.Add(new Variable { id = ID(), name = next, type = type });
+                if (existing == null)
+                {
+                    var created = new Variable { id = ID(), name = next, type = type, ownerId = owner };
+                    P.variables.Add(created);
+                    onCreated?.Invoke(created.id);
+                }
                 else StoryGraph.RenameVariable(P, existing, next);
                 Dismiss();
                 Commit();
@@ -84,24 +111,25 @@ namespace Cubisc.Studio
         {
             Btn(list, T("新建变量"), 9, 0, 241, 40, () => VariableDialog(), "add", Accent);
             int i = 0;
-            foreach (var v in P.variables)
+            foreach (var v in P.variables.Where(v => StoryGraph.Visible(v, group)))
             {
-                var r = Box(list, 9, 53 + i++ * 132, 241, 122, Tile, "rounded");
+                var r = Box(list, 9, 53 + i++ * 138, 241, 128, Tile, "rounded");
                 r.name = "Variable." + v.id;
-                var badge = Box(r, 9, 8, 55, 27, Panel, "rounded");
-                Label(badge, TypeLabel(v.type), 1, 0, 53, 27, 12, Muted, false, TextAnchor.MiddleCenter);
-                var label = Label(r, v.DisplayName, 70, 5, 90, 33, 15, White, true);
-                BindTip(label.rectTransform, v.DisplayName, "{" + v.DisplayName + "}", "variable");
-                Btn(r, "", 166, 6, 30, 30, () => VariableDialog(v), "pencil", Panel);
-                Btn(r, "", 202, 6, 30, 30, () => ConfirmRemoval("变量", v.DisplayName, ReferencesFor("var", v.id),
+                var badge = Box(r, 9, 10, 36, 36, Panel, "rounded");
+                Icon(badge, TypeIcon(v.type), 6, 6, 24, White);
+                var label = Label(r, v.DisplayName, 54, 4, 108, 25, 15, White, true);
+                Label(r, TypeLabel(v.type) + "  ·  " + ScopeName(v), 54, 28, 108, 20, 12, Muted);
+                BindTip(label.rectTransform, v.DisplayName, "{" + v.DisplayName + "}", TypeIcon(v.type));
+                Btn(r, "", 166, 12, 30, 30, () => VariableDialog(v), "pencil", Panel);
+                Btn(r, "", 202, 12, 30, 30, () => ConfirmRemoval("变量", v.DisplayName, ReferencesFor("var", v.id),
                     () => { P.variables.Remove(v); Commit(); }), "bin", Panel);
 
                 bool numeric = v.type != "string";
                 void FieldAt(string key, float left, int whole, float number, Action<int> setInt, Action<float> setFloat)
                 {
                     float width = numeric ? 69 : 222;
-                    Label(r, T(key), left, 40, width, 27, 12, Muted);
-                    var input = VariableField(r, v.type, whole, number, v.stringDefault, left, 71, width,
+                    Label(r, T(key), left, 52, width, 26, 12, Muted);
+                    var input = VariableField(r, v.type, whole, number, v.stringDefault, left, 81, width,
                         setInt, setFloat, text => v.stringDefault = text);
                     input.name = key == "初始值" ? "Variable.Default" : key == "最小值" ? "Variable.Min" : "Variable.Max";
                 }
@@ -110,7 +138,7 @@ namespace Cubisc.Studio
                 if (numeric) FieldAt("最大值", 163, v.max, v.floatMax, x => v.max = x, x => v.floatMax = x);
             }
             if (i == 0) EmptyPanel(list, 110, "variable", L("无变量", "No variables"));
-            SetHeight(list, i * 132 + 64);
+            SetHeight(list, i * 138 + 64);
         }
 
         static string Literal(string type, int integer, float number, string literal) => type switch
@@ -185,12 +213,8 @@ namespace Cubisc.Studio
             const float caption = 87;
             Label(list, label, x, y, caption - 2, 36, 14, Muted);
             string Name(string key) => string.IsNullOrEmpty(key) ? optional ?? T("选择变量") : VariableLabel(key);
-            var select = Btn(list, Name(t.var), x + caption, y, width - caption, 36, () =>
-            {
-                var keys = P.variables.Select(v => v.id);
-                if (optional != null) keys = keys.Prepend("");
-                Pick(T("条件变量"), keys, key => SetOperand(t, key), Name);
-            });
+            var select = Btn(list, Name(t.var), x + caption, y, width - caption, 36,
+                () => PickVariable(T("条件变量"), t.var, key => SetOperand(t, key), optional));
             select.name = "Condition.Variable";
             y += 42;
             if (string.IsNullOrEmpty(t.var)) return y;

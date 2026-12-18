@@ -67,6 +67,7 @@ namespace Cubisc.Story
                 ["elapsedMs"] = ElapsedMs
             };
             if (Scene.Playing) state["sceneFade"] = Scene.Save();
+            if (Cg.Playing) state["cgTransition"] = Cg.Save();
             if (Portraits.Save() is JArray tracks) state["portraitClips"] = tracks;
             if (withChoices) state["choices"] = CaptureChoices();
             return state;
@@ -148,7 +149,7 @@ namespace Cubisc.Story
             if (loadedNode.type == "Choice")
             {
                 foreach (var option in loadedNode.options)
-                    if (Available(option, loadedValues)) visible.Add(option);
+                    if (Available(option, loadedValues, loadedNode)) visible.Add(option);
                 if (visible.Count == 0) throw new InvalidDataException("存档位置没有可用选项");
             }
 
@@ -170,6 +171,7 @@ namespace Cubisc.Story
             if (visual.Length != 0) images.Add(visual);
             if (scene.Length != 0) images.Add(scene);
             var fade = SceneFade.Read(scene, state["sceneFade"], images);
+            var cg = CgTransition.Read(visual, state["cgTransition"], images);
             var portraits = CastMotion.Read(cast, state["portraitClips"], nodes.Values, images);
             if (cast != null)
                 foreach (var actor in cast.cast)
@@ -188,13 +190,14 @@ namespace Cubisc.Story
             bool showDialog = state.Value<bool?>("dialogVisible") ?? true;
             string speechId = Text(state["speechId"]);
             Step speech = loadedStep?.op == "Say" ? loadedStep : null;
+            Node speechOwner = null;
             if (speechId.Length != 0)
             {
                 foreach (var n in nodes.Values)
                 {
                     if (n.type != "Block") continue;
                     var line = n.steps.Find(s => s.op == "Say" && s.id == speechId);
-                    if (line != null) { speech = line; break; }
+                    if (line != null) { speech = line; speechOwner = n; break; }
                 }
                 if (speech?.id != speechId || (loadedStep?.op == "Say" && speech != loadedStep))
                     throw new InvalidDataException("存档对白已失效");
@@ -205,12 +208,13 @@ namespace Cubisc.Story
                 throw new InvalidDataException("存档对白变量无效");
             foreach (var item in inputs)
             {
-                if (!declarations.TryGetValue(item.Key, out var declaration))
+                if (!declarations.TryGetValue(item.Key, out var declaration) ||
+                    !StoryGraph.Visible(declaration, speechOwner?.parent))
                     throw new InvalidDataException("存档对白变量已失效");
                 VariableSet.Read(declaration, item.Value);
             }
-            string speaker = SavedSpeechText(project, state, true, speech);
-            string lineText = SavedSpeechText(project, state, false, speech);
+            string speaker = SavedSpeechText(project, state, true, speech, speechOwner);
+            string lineText = SavedSpeechText(project, state, false, speech, speechOwner);
             if (state["focusActive"]?.Type != JTokenType.Boolean)
                 throw new InvalidDataException("存档立绘聚焦状态无效");
             bool focused = (bool)state["focusActive"];
@@ -260,7 +264,7 @@ namespace Cubisc.Story
             live.CopyFrom(loadedValues);
             choices.Clear();
             choices.AddRange(loadedChoices);
-            VisualAssetId = visual;
+            Cg = cg;
             Scene = fade;
             Portraits = portraits;
             Cast = cast;

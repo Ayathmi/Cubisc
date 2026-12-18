@@ -36,7 +36,7 @@ namespace Cubisc.Presentation
         DialogueControls controls;
         DialogueStage view;
         RectTransform root, surface, mediaLayer;
-        RawImage cg;
+        bool cgCovered;
         Text notice;
         Font generated;
         Vector2 size;
@@ -183,9 +183,7 @@ namespace Cubisc.Presentation
             tap.onClick.AddListener(Advance);
             view=new DialogueStage(stage,project.ui,loader,font);
             view.DrawScene(Runner);
-            cg = DialogueControls.Rect(stage,"CG",0,0,size.x,h).gameObject.AddComponent<RawImage>();
-            cg.raycastTarget = false;
-            SyncBackdrop(false);
+            if (cgCovered) view.SyncCg(true);
             mediaLayer.SetParent(stage,false);
             mediaLayer.sizeDelta=stage.sizeDelta;
             if(Runner.Error.Length>0)view.Speak(L("错误","Error"),Runner.Error,Advance);
@@ -204,10 +202,8 @@ namespace Cubisc.Presentation
 
         internal void SyncBackdrop(bool hidden)
         {
-            if (!cg) return;
-            cg.texture = string.IsNullOrEmpty(Runner.VisualAssetId) ? null : loader?.Invoke(Runner.VisualAssetId);
-            cg.enabled = cg.texture && !hidden;
-            if (cg.enabled) StageFraming.Extent(cg, cg.texture, cg.rectTransform.rect.size, true);
+            cgCovered = hidden;
+            view?.SyncCg(hidden);
         }
 
         internal void Notify(string message)

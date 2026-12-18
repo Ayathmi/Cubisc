@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Cubisc.Story
@@ -56,18 +58,78 @@ namespace Cubisc.Story
         }
     }
 
+    // An authored token is resolved by name within the current graph. The resulting
+    // variable ID, never its display name, identifies a value in memory and in saves.
+    internal sealed class VariableNames
+    {
+        readonly Dictionary<(string owner, string name), Variable> entries =
+            new Dictionary<(string, string), Variable>();
+        readonly Dictionary<string, HashSet<string>> owners =
+            new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        internal bool Add(Variable v)
+        {
+            var name = v.DisplayName;
+            if (!StoryText.ValidName(name)) return false;
+            if (!owners.TryGetValue(name, out var groups))
+                owners.Add(name, groups = new HashSet<string>(StringComparer.Ordinal));
+            var owner = v.ownerId ?? "";
+            if ((owner.Length == 0 && groups.Count > 0) || groups.Contains("") || !groups.Add(owner))
+                return false;
+            entries.Add((owner, name), v);
+            return true;
+        }
+
+        internal bool TryGet(string owner, string name, out Variable value) =>
+            entries.TryGetValue(("", name), out value) ||
+            (!string.IsNullOrEmpty(owner) && entries.TryGetValue((owner, name), out value));
+    }
+
     public static partial class StoryGraph
     {
+        public static bool Visible(Variable v, string groupId)
+            => v != null && (string.IsNullOrEmpty(v.ownerId) || v.ownerId == groupId);
+
+        public static bool CanName(StoryProject p, string ownerId, string name, Variable except = null)
+        {
+            name = name?.Trim();
+            if (!StoryText.ValidName(name)) return false;
+            bool matches(Variable v) => v != except &&
+                string.Equals(v.DisplayName, name, StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(ownerId))
+                return !p.variables.Exists(v => matches(v)) && !p.subgraphs.Any(a => a.variables.Exists(v => matches(v)));
+            return p.nodes.Exists(n => n.id == ownerId && n.type == "Subgraph") &&
+                !p.variables.Exists(v => Visible(v, ownerId) && matches(v));
+        }
+
+        // Every direct reference that would change scope if a node were reparented.
+        static bool UsesVariable(Node n, Variable v)
+        {
+            bool Token(string value) => StoryText.Contains(value, v.DisplayName);
+            if (n.type == "If" && n.test?.var == v.id) return true;
+            if ((n.type == "Choice" || n.type == "End") && Token(n.title) || Token(n.text)) return true;
+            foreach (var o in n.options)
+                if (o.condition?.var == v.id || o.effects.Exists(e => e.var == v.id) || Token(o.text)) return true;
+            foreach (var step in n.steps)
+            {
+                if (step.var == v.id) return true;
+                if (step.op != "Say") continue;
+                if (Token(step.text) || Token(step.speaker) ||
+                    step.variants.Exists(r => r.condition?.var == v.id || Token(r.text))) return true;
+            }
+            return false;
+        }
+
         public static void RenameVariable(StoryProject p, Variable variable, string name)
         {
             name = name?.Trim();
-            if (!StoryText.ValidName(name) || !p.variables.Contains(variable) ||
-                p.variables.Exists(v => v != variable && string.Equals(v.DisplayName, name, StringComparison.OrdinalIgnoreCase)))
+            if (!p.variables.Contains(variable) || !CanName(p, variable.ownerId, name, variable))
                 throw new ArgumentException("变量名称无效或重复");
             string old = variable.DisplayName;
             if (old == name) return;
             string Rename(string text) => StoryText.Expand(text, token => token == old ? "{" + name + "}" : null, true);
-            foreach (var node in AllNodes(p))
+            var nodes = string.IsNullOrEmpty(variable.ownerId) ? AllNodes(p) : p.nodes.Where(n => n.parent == variable.ownerId);
+            foreach (var node in nodes)
             {
                 if (node.type == "Choice" || node.type == "End") node.title = Rename(node.title);
                 node.text = Rename(node.text);

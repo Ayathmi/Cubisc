@@ -22,7 +22,9 @@ namespace Cubisc.Presentation
         RawImage[] outgoing;
         CastMotion portraits;
         List<(CastMotion.Item item, RawImage image, string asset)> moving;
-        public bool Playing => fade != null || portraits != null;
+        CgLayer cg;
+        public RawImage CgImage { get; private set; }
+        public bool Playing => fade != null || portraits != null || (cg && cg.Playing);
         float Width => Mathf.Max(1, parent.rect.width);
         float Height => Mathf.Max(1, parent.rect.height);
         float Unit => Mathf.Min(Width / 1920f, Height / 1080f);
@@ -98,11 +100,23 @@ namespace Cubisc.Presentation
             scroller.movementType = ScrollRect.MovementType.Clamped;
         }
 
-        public void DrawScene(StoryRunner run) => DrawScene(run.SceneAssetId, run.Cast, run.Focus, run.Scene, run.Portraits);
+        public void DrawScene(StoryRunner run)
+        {
+            DrawScene(run.SceneAssetId, run.Cast, run.Focus, run.Scene, run.Portraits);
+            CgImage = Paint(RectAt(parent, "CG", 0, 0, Width, Height), null, Color.white);
+            cg = CgImage.gameObject.AddComponent<CgLayer>();
+            cg.Bind(CgImage, run.Cg, TextureFor);
+        }
 
-        /// <summary>Advance background and portrait transitions without rebuilding any UI.</summary>
+        public void SyncCg(bool hidden)
+        {
+            if (cg) cg.Sync(hidden);
+        }
+
+        /// <summary>Advance background, CG and portrait transitions without rebuilding any UI.</summary>
         public void TickScene(float deltaSeconds)
         {
+            if (cg) cg.Tick(deltaSeconds);
             if (fade != null)
             {
                 fade.Tick(deltaSeconds);
@@ -322,7 +336,8 @@ namespace Cubisc.Presentation
         }
 
         public void Options(StoryRunner run, Action<string, long> choose) =>
-            Options(run.FormatText(run.Current.title), run.Options, run.Visit, choose, run.FormatText);
+            Options(skin.ShowsTitle(run.Current) ? run.FormatText(run.Current.title) : "",
+                run.Options, run.Visit, choose, run.FormatText);
 
         public void Options(string title, IReadOnlyList<Option> items, long visit, Action<string, long> choose,
                             Func<string, string> format = null)
@@ -336,7 +351,7 @@ namespace Cubisc.Presentation
             var hover = TextureFor(skin.optionHoverAssetId);
             var choices = RectAt(parent, "Choices", 0, 0, w, h);
             Paint(choices, null, new Color32(9, 11, 15, 108), true);
-            float heading = string.IsNullOrEmpty(title) ? 0 : Mathf.Min(.18f * h, 2.6f * size);
+            float heading = string.IsNullOrWhiteSpace(title) ? 0 : Mathf.Min(.18f * h, 2.6f * size);
             var viewport = RectAt(choices, "Options", 0, 0, width, h);
             var list = RectAt(viewport, "List", 0, 0, width, h);
             float total = 0;
