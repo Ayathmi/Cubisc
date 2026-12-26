@@ -57,6 +57,11 @@ namespace Cubisc.Story
             return BitConverter.ToString(hash,0,16).Replace("-","").ToLowerInvariant();
         }
 
+        // Per-profile progress is independent of slot rewinds. Never use a project ID
+        // from an imported file as a path component.
+        public string ReadHistoryPath(string projectId) =>
+            StoryFiles.ResolveInside(root, QuickId(projectId) + ".read.json");
+
         public string SaveDialogue(DialoguePlayback session, string slotId = null)
         {
             return Write(session.SaveState(), slotId, false);
@@ -140,6 +145,19 @@ namespace Cubisc.Story
             PathOf(slotId);
             var file = StoryFiles.ResolveInside(root, slotId.Substring(0, 2) + "/" + slotId + "/save.json.bak");
             runner.Restore(StoryFiles.ReadUtf8(file, MaxBytes));
+        }
+
+        public void Delete(string projectId, string slotId)
+        {
+            lock (Commit)
+            {
+                string file = PathOf(slotId);
+                if (string.IsNullOrWhiteSpace(projectId) || (string)Read(slotId)["projectId"] != projectId)
+                    throw new InvalidOperationException("Slot belongs to a different project");
+                string backup = StoryFiles.ResolveInside(root, slotId.Substring(0, 2) + "/" + slotId + "/save.json.bak");
+                File.Delete(backup);
+                File.Delete(file);
+            }
         }
 
         public IEnumerable<string> Slots()

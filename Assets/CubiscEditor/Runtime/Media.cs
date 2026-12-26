@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Cubisc.Audio;
+using Cubisc.Presentation;
 using Cubisc.Story;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -55,63 +56,8 @@ namespace Cubisc.Studio
             mediaPage = 0;
         }
 
-        // Reject oversized PNG/JPEG dimensions before asking the native decoder to allocate.
-        static byte[] ReadImageBytes(string file)
-        {
-            using var stream = File.OpenRead(file);
-            if (stream.Length > 64L * 1024 * 1024) throw new InvalidDataException(L("图片超过 64 MiB，请先制作代理图", "Image exceeds 64 MiB. Use a proxy."));
-            using var reader = new BinaryReader(stream);
-            int Big16() => reader.ReadByte() << 8 | reader.ReadByte();
-            int Big32() => Big16() << 16 | Big16();
-            int w = 0, h = 0;
-            int magic = Big16();
-            if (magic == 0x8950)
-            {
-                stream.Position = 16;
-                w = Big32();
-                h = Big32();
-            }
-            else if (magic == 0xffd8)
-            {
-                while (stream.Position < stream.Length && reader.ReadByte() == 0xff)
-                {
-                    int marker;
-                    do marker = reader.ReadByte(); while (marker == 0xff);
-                    if (marker == 0xda || marker == 0xd9) break;
-                    if (marker == 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-                    int length = Big16();
-                    if (length < 2) break;
-                    if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc)
-                    {
-                        reader.ReadByte();
-                        h = Big16();
-                        w = Big16();
-                        break;
-                    }
-                    stream.Position += length - 2;
-                }
-            }
-            if (w < 1 || h < 1 || w > 16384 || h > 16384 || (long)w * h > 33554432)
-                throw new InvalidDataException(L("无法读取图片尺寸或像素数超过 32 MP", "Invalid image size or over 32 MP"));
-            stream.Position = 0;
-            return reader.ReadBytes((int)stream.Length);
-        }
-
-        static Texture2D DecodeMedia(byte[] bytes)
-        {
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            try
-            {
-                if (!ImageConversion.LoadImage(texture, bytes, true)) throw new InvalidDataException(L("图片数据无法解码", "Unable to decode image"));
-                texture.wrapMode = TextureWrapMode.Clamp;
-                return texture;
-            }
-            catch
-            {
-                Destroy(texture);
-                throw;
-            }
-        }
+        static byte[] ReadImageBytes(string file) => FileStoryAssets.ReadImageBytes(file, English);
+        static Texture2D DecodeMedia(byte[] bytes) => FileStoryAssets.DecodeMedia(bytes, English);
 
         static Texture2D CreateThumb(byte[] bytes)
         {

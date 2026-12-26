@@ -20,7 +20,7 @@ namespace Cubisc.Studio
     [DisallowMultipleComponent]
     public sealed partial class StudioApp : MonoBehaviour
     {
-        public const string StudioVersion = "0.4.4";
+        public const string StudioVersion = "0.6.0";
         sealed class Desk {public string page;}
         readonly struct Navigate { public readonly string name; public Navigate(string n){ name=n; } }
         readonly struct Notice { public readonly string text; public readonly bool error; public Notice(string s,bool e){text=s;error=e;} }
@@ -222,6 +222,7 @@ namespace Cubisc.Studio
         void Dismiss()
         {
             ClearHints();
+            if (menuMusicPreview) { menuMusicPreview = false; sound.Stop("Music"); }
             StopPreview();Clear(popup);modal=false;
         }
         RectTransform Dialog(string title,float w,float h)
@@ -310,18 +311,6 @@ namespace Cubisc.Studio
             string dir="Imported-"+ID();
             var data=StoryTransfer.Import(file,store.DirectoryOf(dir));store.Save(dir,data);
             OpenProject(dir);Notify(T("已导入副本，原项目未更改"));
-        }
-        void Export()
-        {
-            Save();
-            var errors=StoryGraph.Validate(P);
-            if(errors.Count>0){Problems();return;}
-            string path=Path.Combine(store.DirectoryOf(folder),"exports");
-            Directory.CreateDirectory(path);
-            string zip=Path.Combine(path,"Cubisc-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".zip");
-            StoryTransfer.Export(P,store.DirectoryOf(folder),zip);
-            Notify(T("已导出 ")+Path.GetFileName(zip));
-            Reveal(path);
         }
         [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
         sealed class Picker

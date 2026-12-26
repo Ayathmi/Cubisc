@@ -200,6 +200,26 @@ namespace Cubisc.Story
                     Array.Exists(a.path.Split('/'), part => part == "." || part == ".." || Empty(part)))
                     errors.Add(a.id + " 应使用工作区内的相对路径");
             }
+            var release = p.release;
+            if (release == null) errors.Add("缺少发行配置");
+            else
+            {
+                OptionalImage("游戏封面", release.coverAssetId);
+                OptionalImage("游戏图标", release.iconAssetId);
+                OptionalImage("主菜单背景", release.backgroundAssetId);
+                OptionalImage("主菜单标志", release.logoAssetId);
+                OptionalImage("主菜单按钮", release.buttonAssetId);
+                OptionalImage("主菜单按钮悬停", release.buttonHoverAssetId);
+                if (!string.IsNullOrEmpty(release.musicAssetId)) CheckAsset("主菜单音乐", release.musicAssetId, "audio");
+                if (!Rgb(release.titleColor) || !Rgb(release.textColor) || !Rgb(release.buttonColor) || !Rgb(release.hoverColor))
+                    errors.Add("主菜单颜色应为六位十六进制 RRGGBB");
+                if (!release.ValidLayout()) errors.Add("主菜单尺寸或位置超出 1920 × 1080 画布");
+                if (release.title == null || release.title.Length > 192 ||
+                    release.developer == null || release.developer.Length > 192 ||
+                    release.publisher == null || release.publisher.Length > 192 ||
+                    release.description == null || release.description.Length > 4096)
+                    errors.Add("发行信息无效，标题与署名最多 192 字符，简介最多 4096 字符");
+            }
             var ui = p.ui;
             if (ui == null) errors.Add("缺少对话界面配置");
             else

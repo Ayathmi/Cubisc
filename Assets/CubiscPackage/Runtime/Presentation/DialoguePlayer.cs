@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Cubisc.Audio;
 using Cubisc.Story;
 using Newtonsoft.Json;
 using UnityEngine;
@@ -32,6 +34,8 @@ namespace Cubisc.Presentation
 
         StoryProject project;
         StorySaveStore saves;
+        FileStoryAssets files;
+        ReadHistory history;
         Func<string,Texture2D> loader;
         DialogueControls controls;
         DialogueStage view;
@@ -42,6 +46,8 @@ namespace Cubisc.Presentation
         Vector2 size;
         float until, clock, duration;
         bool awaitingHost;
+        bool paused, skipUnread = true;
+        float typingRate = 36;
         int rendered;
         IDialogueMedia Media => mediaAdapter ? mediaAdapter as IDialogueMedia : null;
         string L(string zh, string en) => english ? en : zh;
@@ -50,6 +56,37 @@ namespace Cubisc.Presentation
         public bool MenuOpen => controls?.IsOpen==true;
         public bool Typing => view?.Typing == true;
         public event Action Finished;
+
+        /// <summary>Set the UI language, printing rate (zero shows whole lines), and auto/fast delays in seconds.</summary>
+        public void SetReading(bool english, float typingCharactersPerSecond, float autoDelay,
+            float fastDelay, bool skipUnread = true)
+        {
+            bool redraw = this.english != english;
+            this.english = english;
+            this.skipUnread = skipUnread;
+            typingRate = Mathf.Clamp(typingCharactersPerSecond, 0, 1000);
+            secondsPerCharacter = typingRate > 0 ? 1 / typingRate : 0;
+            this.autoDelay = Mathf.Max(.1f, autoDelay);
+            this.fastDelay = Mathf.Max(.04f, fastDelay);
+            if (Playback == null) return;
+            if (!skipUnread) history ??= new ReadHistory(saves, project.projectId);
+            Playback.AutoSeconds = this.autoDelay;
+            Playback.SecondsPerCharacter = secondsPerCharacter;
+            Playback.FastSeconds = this.fastDelay;
+            if (redraw)
+            {
+                controls?.Close();
+                Draw(view.VisibleCharacters);
+            }
+            if (typingRate == 0) view?.FinishTyping();
+        }
+
+        public void Pause(bool pause)
+        {
+            paused = pause;
+            if (Playback != null) Media?.Pause(paused || MenuOpen);
+            if (paused) history?.Flush();
+        }
 
         public void Configure(TextAsset json, string[] ids, Texture2D[] textures)
         {
@@ -74,22 +111,62 @@ namespace Cubisc.Presentation
             Play(source, id=>table.TryGetValue(id,out var image)?image:null);
         }
 
-        public void Play(StoryProject story, Func<string,Texture2D> resolveImage, StorySaveStore storage=null)
+        public void Play(StoryProject story, Func<string,Texture2D> resolveImage, StorySaveStore storage=null) =>
+            Begin(story, resolveImage, storage, null, null);
+
+        /// <summary>Bind an installed game. Its assets remain owned by the host until the session ends.</summary>
+        public void PlayFiles(FileStoryAssets assets, StorySaveStore storage = null, string slotId = null)
+        {
+            if (assets == null) throw new ArgumentNullException(nameof(assets));
+            Begin(assets.Story, LoadFile, storage, assets, slotId);
+        }
+
+        Texture2D LoadFile(string id)
+        {
+            try { return files.Image(id); }
+            catch (Exception error) when (error is IOException || error is InvalidDataException ||
+                                          error is UnauthorizedAccessException || error is ArgumentException)
+            {
+                Notify(L("图片加载失败 · ", "Image unavailable · ") + id + " · " + error.Message);
+                return null;
+            }
+        }
+
+        void Begin(StoryProject story, Func<string,Texture2D> resolveImage, StorySaveStore storage,
+            FileStoryAssets assets, string slotId)
         {
             var errors=StoryGraph.Validate(story);
             if (errors.Count!=0) throw new ArgumentException(string.Join("\n",errors));
+            storage ??= new StorySaveStore(Application.persistentDataPath);
+            var playback = new DialoguePlayback(story) {
+                AutoSeconds=autoDelay,SecondsPerCharacter=secondsPerCharacter,FastSeconds=fastDelay
+            };
+            // Restore before rendering so an opening video or cue never starts when resuming.
+            bool restoring = !string.IsNullOrEmpty(slotId);
+            if (restoring) storage.LoadDialogue(playback, slotId);
             if(Playback!=null) Media?.Stop();
+            history?.Flush();
+            if (files != null && assets == null && TryGetComponent(out GameAudio previous))
+                previous.UseBoundClips();
+            files = assets;
+            if (files != null)
+            {
+                if (!TryGetComponent(out GameAudio sound)) sound = gameObject.AddComponent<GameAudio>();
+                if (!TryGetComponent(out UnityDialogueMedia media)) media = gameObject.AddComponent<UnityDialogueMedia>();
+                files.Bind(sound);
+                mediaAdapter = media;
+            }
+            paused = cgCovered = false;
             project=story;
             loader=resolveImage;
-            saves=storage??new StorySaveStore(Application.persistentDataPath);
+            saves=storage;
+            history = files == null && skipUnread ? null : new ReadHistory(saves, project.projectId);
             if(!font)
             {
                 generated=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Droid Sans Fallback","Arial"},24);
                 font=generated?generated:Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             }
-            Playback=new DialoguePlayback(story) {
-                AutoSeconds=autoDelay,SecondsPerCharacter=secondsPerCharacter,FastSeconds=fastDelay
-            };
+            Playback=playback;
             root=(RectTransform)transform;
             if(!surface)
             {
@@ -100,13 +177,13 @@ namespace Cubisc.Presentation
             {
                 mediaLayer=DialogueControls.Rect(root,"Media",0,0,0,0);
             }
-            if (mediaAdapter is UnityDialogueMedia unity) unity.Bind(this, story, loader);
-            Show(false);
+            if (mediaAdapter is UnityDialogueMedia unity) unity.Bind(this, story, loader, files);
+            Show(restoring);
         }
 
         public void Advance()
         {
-            if(Playback==null||MenuOpen||Runner.Options.Count!=0)return;
+            if(Playback==null||paused||MenuOpen||Runner.Options.Count!=0)return;
             if(view.FinishTyping())return;
             Playback.SetMode(ReadMode.Manual);
             if(Runner.Ended){Finished?.Invoke();return;}
@@ -115,13 +192,14 @@ namespace Cubisc.Presentation
 
         void Next()
         {
+            if (Runner.Step?.op == "Say") history?.Mark(Runner);
             Runner.Advance();
             Show(false);
         }
 
         void Choose(string id,long visit)
         {
-            if(!MenuOpen && (Playback.Choose(id,visit)||Runner.Error.Length!=0)) Show(false);
+            if(!paused && !MenuOpen && (Playback.Choose(id,visit)||Runner.Error.Length!=0)) Show(false);
         }
 
         void Restore()
@@ -157,10 +235,19 @@ namespace Cubisc.Presentation
                 _=>0
             };
             Playback.Record();
+            StopOnUnread();
             Draw();
             awaitingHost=Media?.Present(Runner,mediaLayer,restoring)??false;
             if(Media==null && Runner.Step?.op is "PlayVideo" or "PlayAudio" or "PlayStoryboard")
                 Notify(L("未接入演出播放器","No media adapter"));
+        }
+
+        bool StopOnUnread()
+        {
+            if (skipUnread || Playback.Mode != ReadMode.FastForward || Runner.Step?.op != "Say" ||
+                history?.Contains(Runner) == true) return false;
+            Playback.SetMode(ReadMode.Manual);
+            return true;
         }
 
         void Draw(int visible = 0)
@@ -193,11 +280,12 @@ namespace Cubisc.Presentation
                     Runner.LastSpeech != null)
                 view.Speak(Runner.SpeechSpeaker,Runner.SpeechText,Advance);
             if (visible > 0) view.ResumeText(visible);
-            if (Runner.Step?.op=="PlayStoryboard" || Runner.Error.Length>0) view.FinishTyping();
+            if (typingRate == 0 || Runner.Step?.op=="PlayStoryboard" || Runner.Error.Length>0) view.FinishTyping();
             controls=new DialogueControls(surface,font,Playback,english,Restore,
-                pause=>Media?.Pause(pause),Notify,saves,project);
+                pause=>Media?.Pause(paused || pause),Notify,saves,project);
             float width=1436*unit;
             controls.DrawBar((size.x-width)/2,h+9*unit,width,48*unit);
+            files?.Trim(root, Runner.Cg, true);
         }
 
         internal void SyncBackdrop(bool hidden)
@@ -223,14 +311,15 @@ namespace Cubisc.Presentation
         void Update()
         {
             if (notice && Time.unscaledTime>=until) {Destroy(notice.transform.parent.gameObject);notice=null;}
-            if (Playback==null || rendered==Time.frameCount)return;
+            if (Playback==null || paused || rendered==Time.frameCount)return;
             if (size!=root.rect.size)
             {
                 controls?.Close();Draw(view.VisibleCharacters);return;
             }
             if(MenuOpen)return;
+            if (StopOnUnread()) { Draw(view.VisibleCharacters); return; }
             view.TickScene(Time.unscaledDeltaTime);
-            view.TickText(Time.unscaledDeltaTime,Playback.Mode==ReadMode.FastForward);
+            view.TickText(Time.unscaledDeltaTime,Playback.Mode==ReadMode.FastForward,typingRate);
             switch(Playback.Tick(Time.unscaledDeltaTime,view.CharacterCount))
             {
                 case ReadAction.Restored:Restore();return;
@@ -242,10 +331,13 @@ namespace Cubisc.Presentation
             if(!awaitingHost && clock>=duration) Next();
         }
 
-        void OnDisable(){if(Playback!=null)Media?.Pause(true);}
-        void OnEnable(){if(Playback!=null&&!MenuOpen)Media?.Pause(false);}
+        void LateUpdate() { if (Playback != null) files?.Trim(root, Runner.Cg); }
+        void OnDisable(){if(Playback!=null)Media?.Pause(true);history?.Flush();}
+        void OnEnable(){if(Playback!=null&&!paused&&!MenuOpen)Media?.Pause(false);}
+        void OnApplicationPause(bool value) { if (value) history?.Flush(); }
         void OnDestroy()
         {
+            history?.Flush();
             if(Playback!=null) Media?.Stop();
             if (generated)Destroy(generated);
             if (surface)Destroy(surface.gameObject);

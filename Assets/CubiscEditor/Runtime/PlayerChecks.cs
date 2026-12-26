@@ -26,12 +26,30 @@ namespace Cubisc.Studio
         {
             void Require(bool ok,string test)
             {
-                if(!ok)throw new InvalidOperationException("Studio 0.4.4: "+test);
+                if(!ok)throw new InvalidOperationException("Studio " + StudioVersion + ": "+test);
             }
             var data=TemplateStory(2,out var choice);
             data.title="灯塔值班室";
             var path=store.Create(data);
             OpenProject(path);
+            click("Release.Open");
+            void EnterRelease(string name, string value)
+            {
+                var input=sidebar.GetComponentsInChildren<InputField>().Single(i=>i.name=="Release."+name);
+                input.text=value;
+                input.onEndEdit.Invoke(value);
+            }
+            EnterRelease("Title","灯塔外传");
+            Require(dirty && P.release.DisplayTitle(P)=="灯塔外传" && P.title=="灯塔值班室","release title override");
+            click("Release.MenuTab");
+            EnterRelease("ButtonX","1920");
+            Require(P.release.buttonX==1700 && P.release.ValidLayout(),"menu constrained to stage");
+            EnterRelease("ButtonHeight","144");
+            EnterRelease("Gap","96");
+            Require(P.release.buttonGap==90 && P.release.ValidLayout(),"menu remains fully visible");
+            for(int i=0;i<4;i++)History(false);
+            Require(!dirty && P.release.DisplayTitle(P)==P.title,"release undo");
+            section="graph";EditorPage();
             Require(inputs[P.entry].Count==0 && !targets.ContainsValue(P.entry),"entry is output-only");
             var scene=N("scene");
             var original=scene.next;

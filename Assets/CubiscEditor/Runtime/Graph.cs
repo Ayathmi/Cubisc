@@ -19,7 +19,7 @@ namespace Cubisc.Studio
         float Left=>collapsed?63:330;
         float WorkWidth=>viewW-(current!=""&&!inspectorHidden?Right+26:0);
         bool collapsed,inspectorHidden,branchView;
-        void ResetGraph(){inspectorHidden=collapsed=mediaCollapsed=subgraphsCollapsed=false;CancelCable();ClearHints();}
+        void ResetGraph(){inspectorHidden=collapsed=mediaCollapsed=subgraphsCollapsed=menuTab=false;releaseList=null;CancelCable();ClearHints();}
         RectTransform viewport,board,sidebar,detail,map,tools;
         Text status,zoomText,hint;
         RawImage grid;
@@ -75,13 +75,17 @@ namespace Cubisc.Studio
             var version=Edit(d,P.contentVersion,142,119,414,40);
             Label(d,T("项目 ID"),24,174,118,40,14,Muted);
             Label(d,P.projectId,142,174,410,40,14);
+            Btn(d,L("发行与主菜单","Release & main menu"),24,228,202,40,()=>Apply(true),"export");
             Btn(d,T("取消"),342,228,98,40,Dismiss);
-            Btn(d,T("应用"),452,228,104,40,()=>{
+            Btn(d,T("应用"),452,228,104,40,()=>Apply(false),null,Accent);
+            void Apply(bool publish)
+            {
                 if(string.IsNullOrWhiteSpace(title.text))
                 {Notify(T("项目名称不能为空"),true);return;}
                 P.title=title.text.Trim();P.contentVersion=version.text;
+                if(publish){section="release";collapsed=false;}
                 Dismiss();Commit(false);EditorPage();
-            },null,Accent);
+            }
         }
         void EditorPage()
         {
@@ -111,18 +115,19 @@ namespace Cubisc.Studio
             Tool(W-482,"language",English?"切换到中文":"Switch to English",ToggleLanguage);
             Tool(W-435,"save",T("保存")+"   Ctrl+S",()=>{Save();Notify(T("已保存到当前工作区"));});
             Tool(W-388,"check",T("校验"),Problems,L("检查剧情路线、变量、分镜和素材引用。","Check story routes, variables, sequences and media references."));
-            Tool(W-341,"export",T("导出"),Export,L("把剧情与素材打包到项目的 exports 文件夹。","Package the story and media in the project’s exports folder."));
+            Tool(W-341,"export",T("导出"),Export,L("导出 .cubisc、ZIP 或使用 Cubisc Player 测试。","Export .cubisc or ZIP, or test in Cubisc Player."));
             Divider(W-285);
             Btn(bar,T("从此处"),W-268,13,118,39,()=>Preview(Focused?.id),"play");
             Btn(bar,T("预览"),W-139,13,116,39,()=>Preview(),"play",Accent);
             Box(page,0,65,W,1,Line);
             var rail=Box(page,0,66,62,viewH,Panel);
-            string[] sections={"graph","assets","vars","boards","audio","skin"}, glyph={"graph","photo","variable","movie","sound","skin"};
-            string[] captions={T("剧情"),T("资产"),T("变量"),T("分镜"),T("声音"),L("界面","UI")};
+            string[] sections={"graph","assets","vars","boards","audio","skin","release"}, glyph={"graph","photo","variable","movie","sound","skin","export"};
+            string[] captions={T("剧情"),T("资产"),T("变量"),T("分镜"),T("声音"),L("界面","UI"),L("发行","Release")};
             for(int i=0;i<sections.Length;i++)
             {
                 var s=sections[i];bool active=s==section;
-                Btn(rail,"",9,16+i*75,44,40,()=>{filter="";ToggleSidebar(s);},glyph[i],active&&!collapsed?Accent:Panel,active?White:Muted);
+                var tab=Btn(rail,"",9,16+i*75,44,40,()=>{filter="";ToggleSidebar(s);},glyph[i],active&&!collapsed?Accent:Panel,active?White:Muted);
+                if(s=="release")tab.name="Release.Open";
                 Label(rail,captions[i],0,55+i*75,62,24,12,active?White:Muted,false,TextAnchor.MiddleCenter);
             }
             Btn(rail,"",10,viewH-106,42,38,()=>ToggleSidebar(section),"fold");

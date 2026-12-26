@@ -11,6 +11,30 @@ namespace Cubisc.Studio
 {
     public sealed partial class StudioApp
     {
+        void ColorField(RectTransform list, float y, string label, string key, string value, Action<string> assign)
+        {
+            Label(list, label, 12, y, 90, 34, 14, Muted);
+            var swatch = Box(list, 105, y + 9, 16, 16, value);
+            var field = Edit(list, "#" + value, 129, y, 119, 34);
+            field.name = key;
+            field.onEndEdit.AddListener(text =>
+            {
+                var hex = text.Trim().ToUpperInvariant();
+                if (hex.StartsWith("#", StringComparison.Ordinal)) hex = hex.Substring(1);
+                if (hex.Length != 6 || !ColorUtility.TryParseHtmlString("#" + hex, out var color))
+                {
+                    field.SetTextWithoutNotify("#" + value);
+                    Notify(L("请输入六位十六进制颜色，例如 #6BE1DF", "Use a six-digit color such as #6BE1DF"), true);
+                    return;
+                }
+                field.SetTextWithoutNotify("#" + hex);
+                if (hex == value) return;
+                swatch.GetComponent<Image>().color = color;
+                assign(value = hex);
+                Commit(false);
+            });
+        }
+
         void SkinPanel(RectTransform list)
         {
             var ui = P.ui;
@@ -47,26 +71,7 @@ namespace Cubisc.Studio
             }
             void Ink(string label, string key, string value, Action<string> assign)
             {
-                Label(list, label, left, y, 90, 34, 14, Muted);
-                var swatch = Box(list, left + 93, y + 9, 16, 16, value);
-                var field = Edit(list, "#" + value, left + 117, y, 119, 34);
-                field.name = "Skin." + key;
-                field.onEndEdit.AddListener(text =>
-                {
-                    var hex = text.Trim().ToUpperInvariant();
-                    if (hex.StartsWith("#", StringComparison.Ordinal)) hex = hex.Substring(1);
-                    if (hex.Length != 6 || !ColorUtility.TryParseHtmlString("#" + hex, out var color))
-                    {
-                        field.SetTextWithoutNotify("#" + value);
-                        Notify(L("请输入六位十六进制颜色，例如 #6BE1DF", "Use a six-digit color such as #6BE1DF"), true);
-                        return;
-                    }
-                    field.SetTextWithoutNotify("#" + hex);
-                    if (hex == value) return;
-                    swatch.GetComponent<Image>().color = color;
-                    assign(value = hex);
-                    Commit(false);
-                });
+                ColorField(list, y, label, "Skin." + key, value, assign);
                 y += 42;
             }
             Heading(L("对话框", "Dialogue box"));

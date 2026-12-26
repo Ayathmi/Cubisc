@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using Cubisc.Story;
 using Cubisc.Transfer.Editor;
+using Newtonsoft.Json.Linq;
 
 namespace Cubisc.Transfer.Tests
 {
@@ -51,6 +53,7 @@ namespace Cubisc.Transfer.Tests
                 CheckRoute(story, "share", 2, "together");
                 CheckRoute(story, "leave", -1, "alone");
                 CheckReceiver(root, samplePath, source, story);
+                CheckLegacy(root, samplePath);
                 story.nodes.Single(n => n.id == "umbrella").choiceTitleMode = "Show";
                 story.variables[0].name = "同行意愿";
                 story.variables.Add(new Variable { id = "who", name = "name", type = "string", stringDefault = "林" });
@@ -89,6 +92,13 @@ namespace Cubisc.Transfer.Tests
                 var group = StoryGraph.Group(story, new List<string> { "platform", "umbrella" });
                 story.variables.Single(v => v.id == "cost").ownerId = group.id;
                 story.title = "雨夜站台 · 工作区";
+                story.release = new ReleaseInfo
+                {
+                    title = "站台 · 游戏", developer = "Studio", publisher = "Cubisc", description = "两条路线",
+                    coverAssetId = "image", iconAssetId = "image", logoAssetId = "image",
+                    backgroundAssetId = "image", musicAssetId = "audio", buttonAssetId = "image",
+                    buttonHoverAssetId = "image", buttonX = 585, buttonGap = 10, showTitle = false
+                };
                 speech.text = "一起走吗？";
                 var prefab=StoryGraph.SaveSubgraph(story,group.id,"出发");
                 StoryTransfer.Export(story, source, output);
@@ -96,7 +106,8 @@ namespace Cubisc.Transfer.Tests
                 using (var manifest = new StreamReader(archive.GetEntry("manifest.json").Open()))
                 {
                     string text = manifest.ReadToEnd();
-                    Require(text.Contains("\"minRuntime\":\"3.4.0\"") && text.Contains("\"schemaVersion\":3"), "updated feature level");
+                    Require(text.Contains("\"minRuntime\":\"4.0.0\"") && text.Contains("\"schemaVersion\":4"), "updated feature level");
+                    Require(archive.GetEntry("release.json") != null && text.Contains("release.json"), "indexed release metadata");
                     using var locale = new StreamReader(archive.GetEntry("locales/zh-CN.json").Open());
                     string translations = locale.ReadToEnd();
                     Require(translations.Contains("variant.say.ask.discount") && translations.Contains(speech.variants[0].text),
@@ -106,6 +117,12 @@ namespace Cubisc.Transfer.Tests
                 Fail(() => StoryTransfer.Import(output, source));
                 var imported = StoryTransfer.Import(output, copy);
                 Require(imported.title == story.title, "project title");
+                var release = imported.release;
+                Require(release.DisplayTitle(imported) == "站台 · 游戏" && release.developer == "Studio" &&
+                    release.publisher == "Cubisc" && release.description == "两条路线" && release.coverAssetId == "image" &&
+                    release.iconAssetId == "image" && release.logoAssetId == "image" && release.backgroundAssetId == "image" &&
+                    release.musicAssetId == "audio" && release.buttonAssetId == "image" && release.buttonHoverAssetId == "image" &&
+                    release.buttonX == 585 && release.buttonGap == 10 && !release.showTitle, "release and custom menu");
                 var ui = imported.ui;
                 var question = imported.nodes.Single(n => n.id == "umbrella");
                 Require(!ui.showChoiceTitle && question.choiceTitleMode == "Show" && ui.ShowsTitle(question),
@@ -176,9 +193,40 @@ namespace Cubisc.Transfer.Tests
                 Fail(() => StoryTransfer.Import(output, rejected));
                 Require(!File.Exists(Path.Combine(root, "escape")) && !Directory.Exists(rejected), "escaped archive");
                 Require(!Directory.EnumerateDirectories(root, ".cubisc-import-*").Any(), "staging cleanup");
-                return "Cubisc transfer PASS | v3, dialogue skins, scene, cast, revisions, templates, curves, deterministic ZIP, media integrity, traversal, cancellation and overwrite protection.";
+                return "Cubisc transfer PASS | v3/v4, release metadata, menu, dialogue skins, scene, cast, revisions, templates, curves, deterministic ZIP, media integrity, traversal, cancellation and overwrite protection.";
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        static void CheckLegacy(string root, string source)
+        {
+            var legacy = Path.Combine(root, "旧版.zip");
+            File.Copy(source, legacy);
+            using (var archive = ZipFile.Open(legacy, ZipArchiveMode.Update))
+            {
+                archive.GetEntry("release.json").Delete();
+                var entry = archive.GetEntry("manifest.json");
+                JObject manifest;
+                using (var reader = new StreamReader(entry.Open())) manifest = JObject.Parse(reader.ReadToEnd());
+                manifest["schemaVersion"] = 3;
+                manifest["minRuntime"] = "3.4.0";
+                manifest["files"].Single(f => (string)f["path"] == "release.json").Remove();
+                entry.Delete();
+                using var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open());
+                writer.Write(manifest.ToString());
+            }
+            var game = StoryTransfer.Inspect(legacy);
+            Require(game.release.DisplayTitle(game) == game.title, "v3 gets a default menu");
+            string cancelled = Path.Combine(root, "cancelled");
+            using var stop = new CancellationTokenSource();
+            try
+            {
+                StoryTransfer.Import(legacy, cancelled, fraction => { if (fraction > 0) stop.Cancel(); }, stop.Token);
+                throw new InvalidOperationException("Cancellation did not stop import");
+            }
+            catch (OperationCanceledException) { }
+            Require(!Directory.Exists(cancelled), "cancelled import left a directory");
+            Require(StoryTransfer.Import(legacy, cancelled).assets.Count == 2, "v3 import");
         }
 
         private static void CheckReceiver(string root, string sample, string source, StoryProject story)

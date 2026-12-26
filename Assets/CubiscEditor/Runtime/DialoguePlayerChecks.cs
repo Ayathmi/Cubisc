@@ -64,6 +64,14 @@ namespace Cubisc.Studio
                 P.ui.optionHoverAssetId=Add("hover.png");
                 P.ui.fontSize=32;
                 P.ui.speakerColor="FDE7B2";
+                P.release = new ReleaseInfo
+                {
+                    developer = "Cubisc", description = "雨刚停，朋友还在路上。是再等一会儿，还是出门去接她？",
+                    coverAssetId = scene, iconAssetId = a, backgroundAssetId = scene,
+                    titleColor = "704D54", logoY = 223, logoX = 975,
+                    buttonAssetId = P.ui.optionAssetId, buttonHoverAssetId = P.ui.optionHoverAssetId,
+                    buttonWidth = 480, buttonHeight = 67, buttonGap = 14, buttonY = 615
+                };
                 var block=N("scene");
                 block.title="客厅";
                 block.steps.Clear();
@@ -105,7 +113,29 @@ namespace Cubisc.Studio
                 together.steps.Add(new Step{id="quiet",text="门轻轻地合上了。窗外传来熟悉的脚步声。"});
                 together.steps.Add(new Step{id="sunset",op="SetScene",fadeOutMs=600});
                 store.Save(folder,P);
+                string gamePath = Path.Combine(store.Root,"Dialogue.cubisc");
+                StoryTransfer.Export(P,store.DirectoryOf(folder),gamePath);
                 StoryTransfer.Export(P,store.DirectoryOf(folder),Path.Combine(store.Root,"Dialogue.zip"));
+                var release = StoryTransfer.Inspect(gamePath).release;
+                Check(release.coverAssetId == scene && release.buttonHeight == 67 && release.titleColor == "704D54" &&
+                    release.DisplayTitle(P) == P.title && release.ValidLayout(), "release package round trip");
+                section="release";menuTab=false;EditorPage();
+                Check(ReferencesFor("asset", scene).Count == 3, "menu references");
+                await capture("ReleaseDetails");
+                Tap(sidebar, "Release.MenuTab");
+                Check(sidebar.GetComponentsInChildren<InputField>().Any(f=>f.name=="Release.ButtonY"),"menu control");
+                await capture("ReleaseMenu");
+                Tap(sidebar, "Release.Preview");
+                var surface = popup.GetComponentsInChildren<RectTransform>().Single(i=>i.name=="Release.PreviewCanvas");
+                Check(surface.Find("ReleaseMenu.Title").GetComponent<Text>().text == P.title &&
+                    surface.Find("ReleaseMenu.0/Art").GetComponent<RawImage>().texture == LoadImage(P.ui.optionAssetId) &&
+                    surface.Find("ReleaseMenu.4"),"menu rendering");
+                await capture("ReleasePreview"); Dismiss();
+                Tap(sidebar,"Release.Export");
+                Check(new[]{"Game","Zip","Test"}.All(mode=>popup.GetComponentsInChildren<Button>()
+                    .Any(control=>control.name=="Export."+mode)), "export choices");
+                await capture("ReleaseExport"); Dismiss();
+                Debug.Log("CUBISC_RELEASE_060_PASS custom menu, preview, references, dual-format export");
                 section="skin";SelectOnly(block.id);EditorPage();
                 revealCommand="friends";Inspector();
                 await capture("StageLayout");

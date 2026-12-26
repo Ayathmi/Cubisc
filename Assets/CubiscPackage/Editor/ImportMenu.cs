@@ -10,7 +10,8 @@ namespace Cubisc.Transfer.Editor
         [MenuItem("Cubisc/Import Story Package")]
         private static void Import()
         {
-            string zip = EditorUtility.OpenFilePanel("导入 Cubisc 剧情交接包", "", "zip");
+            string zip = EditorUtility.OpenFilePanelWithFilters("导入 Cubisc 剧情包", "",
+                new[] { "Cubisc", "cubisc,zip" });
             if (string.IsNullOrEmpty(zip)) return;
             try
             {

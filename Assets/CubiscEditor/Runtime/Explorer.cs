@@ -65,6 +65,15 @@ namespace Cubisc.Studio
                     if(com>=0)CoUninitialize();
                 }
             }
+            public static void LaunchPlayer(string file, string package)
+            {
+                // Use the configured binary directly, without a shell command or a file association.
+                if (!ValidPlayer(file) || !File.Exists(package)) throw new FileNotFoundException(file);
+                string args = "--play \"" + Path.GetFullPath(package) + "\" --test";
+                var result = ShellExecuteW(GetActiveWindow(), "open", file, args, Path.GetDirectoryName(file), 1);
+                if (result.ToInt64() <= 32)
+                    throw new IOException(L("无法运行 Cubisc Player", "Could not start Cubisc Player"));
+            }
             public static void Show(string path)
             {
                 path=Path.GetFullPath(path);

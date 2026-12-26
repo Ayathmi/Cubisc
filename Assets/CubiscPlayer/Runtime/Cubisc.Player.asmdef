@@ -1,0 +1,10 @@
+{
+  "name": "Cubisc.Player",
+  "rootNamespace": "Cubisc.Player",
+  "references": [
+    "Cubisc.Framework", "Cubisc.Story", "Cubisc.Transfer", "Cubisc.Presentation",
+    "Cubisc.Audio", "Cubisc.Motion", "UniTask", "Unity.InputSystem", "UnityEngine.UI"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": ["Newtonsoft.Json.dll"]
+}

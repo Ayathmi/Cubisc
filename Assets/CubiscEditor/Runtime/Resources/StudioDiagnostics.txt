@@ -1,3 +1,14 @@
+缺少发行配置|Missing release settings
+主菜单颜色应为六位十六进制 RRGGBB|Menu colors require six hex digits (RRGGBB)
+主菜单尺寸或位置超出 1920 × 1080 画布|Menu size or position falls outside the 1920 × 1080 canvas
+发行信息无效，标题与署名最多 192 字符，简介最多 4096 字符|Invalid release metadata. Use up to 192 characters for the title and credits and 4096 for the description.
+游戏封面|Cover
+游戏图标|Game icon
+主菜单背景|Menu background
+主菜单标志|Menu logo
+主菜单按钮悬停|Menu hover art
+主菜单按钮|Menu buttons
+主菜单音乐|Menu music
 缺少项目、节点、变量、资产或分镜列表|Missing project data
 项目已更改或正在保存，请刷新后重试|The project has changed or is being saved. Refresh and try again.
 项目包含链接，请先移除链接再删除项目|Remove links in the project folder before deleting it.

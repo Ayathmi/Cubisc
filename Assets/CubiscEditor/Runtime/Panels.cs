@@ -173,13 +173,15 @@ namespace Cubisc.Studio
         void LeftPanel()
         {
             Clear(sidebar);
-            string heading=section switch{"assets"=>T("资产库"),"vars"=>T("剧情变量"),"boards"=>T("分镜库"),"audio"=>T("声音设置"),"skin"=>L("游戏界面","Game UI"),_=>T("剧情大纲")};
+            string heading=section switch{"assets"=>T("资产库"),"vars"=>T("剧情变量"),"boards"=>T("分镜库"),"audio"=>T("声音设置"),"skin"=>L("游戏界面","Game UI"),"release"=>L("发行设置","Release"),_=>T("剧情大纲")};
             Label(sidebar,T(heading),16,12,198,42,19,White,true);
             if(section=="graph")
             {
                 Btn(sidebar,"",218,14,34,34,()=>AddMenu(),"add");
                 Outline();return;
             }
+            if(section=="release"){ReleasePanel();return;}
+            releaseList=null;
             var p=Scroll(sidebar,4,64,260,viewH-73,out _);
             if(section=="assets")AssetLibrary(p);
             else if(section=="vars")Variables(p);

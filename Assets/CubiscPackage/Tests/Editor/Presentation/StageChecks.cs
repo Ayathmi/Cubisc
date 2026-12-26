@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Cubisc.Story;
 using UnityEditor;
 using UnityEngine;
@@ -28,6 +29,46 @@ namespace Cubisc.Presentation.Tests
             surface.SetParent(root, false);
             surface.sizeDelta = new Vector2(640, 360);
             return surface;
+        }
+
+        static void CheckInstalledImages(Texture2D original)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "Cubisc-files-" + Guid.NewGuid().ToString("N"));
+            string images = Path.Combine(root, "assets");
+            string file = Path.Combine(images, "图片 #1.png");
+            Directory.CreateDirectory(images);
+            try
+            {
+                var png = original.EncodeToPNG();
+                File.WriteAllBytes(file, png);
+                var story = new StoryProject { assets = {
+                    new Media { id = "a", path = "assets/图片 #1.png", kind = "image" },
+                    new Media { id = "b", path = "assets/图片 #1.png", kind = "image" },
+                    new Media { id = "escape", path = "assets/../outside.png", kind = "image" }
+                }};
+                using var installed = new FileStoryAssets(story, root);
+                Texture2D first = installed.Image("a");
+                Check(first && first.width == original.width && first.height == original.height &&
+                    installed.Image("b") == first && !installed.Image(""), "shared installed image by relative path");
+                bool rejected = false;
+                try { installed.Image("escape"); }
+                catch (InvalidDataException) { rejected = true; }
+                Check(rejected, "installed image cannot escape package root");
+                png[16] = 1;
+                File.WriteAllBytes(file, png);
+                rejected = false;
+                try { FileStoryAssets.ReadImageBytes(file); }
+                catch (InvalidDataException) { rejected = true; }
+                Check(rejected, "excessive image dimensions rejected before decode");
+                installed.Dispose();
+                Check(!first, "file assets dispose borrowed textures");
+            }
+            finally
+            {
+                File.Delete(file);
+                Directory.Delete(images);
+                Directory.Delete(root);
+            }
         }
 
         static void CheckPortraitMotion(RectTransform root, Func<string, Texture2D> resolve, Font font)
@@ -304,6 +345,11 @@ namespace Cubisc.Presentation.Tests
                 Check(stage.Typing && stage.VisibleCharacters == 0, "speech starts with no characters");
                 stage.TickText(.1f, false);
                 Check(stage.VisibleCharacters == 3 && stage.FinishTyping() && !stage.Typing, "typewriter and skip");
+                stage.ResumeText(0);
+                stage.TickText(.5f, false, 10);
+                Check(stage.VisibleCharacters == 5, "player typing speed");
+                stage.TickText(.01f, false, 0);
+                Check(!stage.Typing, "instant print option");
                 Check(text.fontSize == 36 && text.text == run.Step.text && lines.content.rect.height > lines.viewport.rect.height,
                     "long speech should scroll");
                 Check(((Color32)text.color).g == 161 && dialog.transform.Find("Speaker").GetComponent<Text>().text == "Mei",
@@ -355,6 +401,7 @@ namespace Cubisc.Presentation.Tests
                     Check(center > previous && center < 320, "crowded row order");
                     previous = center;
                 }
+                CheckInstalledImages(images["port"]);
                 CheckFades(parent, key => images[key], font);
                 CheckPortraitMotion(parent, key => images[key], font);
                 CheckBlankSpeaker(parent, font);

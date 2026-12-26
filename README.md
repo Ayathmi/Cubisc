@@ -4,12 +4,13 @@
 
 <p align="center">
   <a href="#快速体验">快速体验</a> ·
+  <a href="#在-player-中游玩">Cubisc Player</a> ·
   <a href="#从源码运行">从源码运行</a> ·
   <a href="#接入游戏工程">接入游戏工程</a> ·
   <a href="Assets/CubiscPackage/README.md">运行包文档</a>
 </p>
 
-**Cubisc** 是一款面向文字冒险游戏（ADV）团队的可视化剧情编辑器。文案和美术可以在 Windows 上编写分支、制作分镜、预览演出，再将剧情 JSON 和素材一起导出为 ZIP，交给程序在 Unity 中接入游戏。
+**Cubisc 0.6.0** 是一套文字冒险游戏（ADV）创作与运行工具。用 **Studio** 编写分支、制作分镜和主菜单，把故事包交给 **Player** 就可以游玩。需要自定义玩法时，可以用 **Cubisc Package** 把同一份剧情接入 Unity 游戏工程。
 
 ## 功能
 
@@ -25,7 +26,27 @@
 1. 点「工作区」选择文件夹，打开首页「教学案例」中的「选择分支」，点「创建案例副本」。
 2. 按 <kbd>F5</kbd> 预览「旧灯塔」，按空格推进对白，选择「点灯」让船靠岸。按 <kbd>Esc</kbd> 返回画布。
 3. 在「变量」中将「燃料」的初始值改为 `0`，重新预览。「点灯」需要至少一份燃料，这次只会出现「等待」。
-4. 保存并校验项目，点击右上角的导出图标。故事 ZIP 会写入项目的 `exports/` 目录。
+4. 打开左侧「发行」，填写游戏名称、开发者、发行商、简介、封面和图标。在「主菜单」里选择背景、Logo、按钮底图与悬停图、音乐，设置布局和颜色后预览。
+5. 点击右上角「导出」，选择「游戏包 .cubisc」「交接包 .zip」或「在 Cubisc Player 中测试」。Studio 保存项目后将故事包写入当前项目的 `exports/` 目录。
+
+## 在 Player 中游玩
+
+完整解压 Windows x64 的 Player 发行包，运行 **Cubisc Player.exe**。可直接将 `.cubisc` 或 Studio 导出的故事 `.zip` 拖到窗口中，也可按 <kbd>Ctrl+O</kbd> 选择文件。首次导入通过校验后进入游戏主菜单。玩家无需安装 Unity、Studio 或 Wwise。
+
+- **快速体验**　可以直接打开发行示例 `Cubisc-Dialogue-0.6.0.cubisc`。按空格推进对白，点击选项做出选择。按 <kbd>Esc</kbd> 暂停，<kbd>F5</kbd> 快速存档，<kbd>F9</kbd> 快速读档，<kbd>F11</kbd> 切换全屏。
+- **游戏库**　支持搜索、收藏和最近游玩。导入同一项目更高修订的故事包即可更新。在「管理」中可校验文件、切换上一个修订或卸载。卸载会保留存档，旧版游戏可能无法读取新版存档。
+- **本地数据**　游戏、存档和偏好设置分别位于 Player 的 `Application.persistentDataPath` 下的 `Library/`、`saves/` 和 `preferences.json`。在 Player 设置中可选择为当前 Windows 用户关联 `.cubisc` 文件。
+- **Studio 联调**　把解压后的 `CubiscStudio-0.6.0-win64` 和 `CubiscPlayer-0.6.0-win64` 两个目录并排放置，或从 Studio 导出面板手动定位播放器。测试模式使用单独的 `StudioTest/` 目录。
+
+也可以从 PowerShell 打开故事包。加上 `--test` 即可使用测试存档。
+
+```powershell
+& ".\Cubisc Player.exe" --play "D:\Games\午后的约定.cubisc"
+```
+
+0.6.0 导出协议 v4，Player 和 Unity 导入菜单也接受 0.4.4 的 v3 故事包。两种扩展名都包含剧情和素材。播放器界面可选简体中文或英语，故事正文使用包内的 `locales/zh-CN.json`。
+
+## 创作技巧
 
 画布上选中节点、子图或一组节点，用 <kbd>Ctrl+C</kbd> 复制，<kbd>Ctrl+V</kbd> 粘贴，<kbd>Ctrl+X</kbd> 剪切，<kbd>Ctrl+D</kbd> 直接创建副本。可在同一项目的不同子图间粘贴。首页删除项目会同时清除项目目录中的导入副本和导出文件，请先备份。
 
@@ -77,13 +98,13 @@ git lfs pull
 | [UniTask 2.5.11](https://github.com/Cysharp/UniTask/releases/tag/2.5.11) | 在 Unity 中通过 **Assets → Import Package → Custom Package…** 导入 UniTask 的 `.unitypackage`，确认 `Assets/Plugins/UniTask` 下有 `UniTask` 程序集。 |
 | TMP Essential Resources | 选择 **Window → TextMeshPro → Import TMP Essential Resources**。UGUI 已提供 TMP 代码，字体资源与着色器需单独导入。 |
 
-编译完成后，打开 [Main.unity](Assets/CubiscEditor/Scenes/Main.unity) 并按 **Play**。运行 Studio 无需执行 HybridCLR 的 Install 或 Generate All。
+编译完成后，打开 [Main.unity](Assets/CubiscEditor/Scenes/Main.unity) 或 [Player.unity](Assets/CubiscPlayer/Scenes/Player.unity) 并按 **Play**。运行这两个场景无需执行 HybridCLR 的 Install 或 Generate All。
 
 <details>
 <summary>声音试听与本地构建</summary>
 
 - Studio 始终通过 Unity Audio 试听 WAV、MP3、Ogg Vorbis。请在 **Project Settings → Audio** 中启用 Unity Audio。FLAC 请先转换。
-- 构建 Windows 程序时，安装 Windows Build Support (IL2CPP)、MSVC C++ 工具链和 Windows SDK，切换到 Windows x64 / IL2CPP，选择 **Cubisc → Build → Windows Studio** 并指定空目录。
+- 构建 Windows 程序时，安装 Windows Build Support (IL2CPP)、MSVC C++ 工具链和 Windows SDK，切换到 Windows x64 / IL2CPP，选择 **Cubisc → Build → Windows Studio** 或 **Windows Player** 并分别指定空目录。
 - 导出 Unity 运行包时，选择 **Cubisc → Build → Export Unity Package**，保存为 `.unitypackage`。
 
 </details>
@@ -94,7 +115,7 @@ git lfs pull
 
 1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。保留内置 Audio、Video 模块，并导入 TMP Essential Resources。
 2. 通过 **Assets → Import Package → Custom Package…** 导入 Cubisc 的 `.unitypackage`。本仓库已包含 [Assets/CubiscPackage](Assets/CubiscPackage)，无需重复导入。
-3. 选择 **Cubisc → Import Story Package**，打开创作端导出的故事 ZIP。校验通过并确认后，内容会写入 `Assets/CubiscGenerated/`，供游戏侧加载。
+3. 选择 **Cubisc → Import Story Package**，打开创作端导出的 `.zip` 或 `.cubisc`。校验通过并确认后，内容会写入 `Assets/CubiscGenerated/`，供游戏侧加载。
 4. 选中导入生成的 `project.json`，执行 **Cubisc → Create Dialogue Player**。按 Play 即可使用对话控制栏、普通存读档及快速存读档。向导自动绑定素材，添加所需的声音、视频和分镜播放器。
 
 ### 声音与视频

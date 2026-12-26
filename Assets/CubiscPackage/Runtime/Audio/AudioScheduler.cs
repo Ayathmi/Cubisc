@@ -14,8 +14,10 @@ namespace Cubisc.Audio
     public readonly struct AudioSlice
     {
         public readonly int StartMs, DurationMs, FadeInMs, FadeOutMs;
-        public AudioSlice(int startMs, int durationMs, int fadeInMs, int fadeOutMs)
+        public readonly bool Loop;
+        public AudioSlice(int startMs, int durationMs, int fadeInMs, int fadeOutMs, bool loop = false)
         {
+            Loop = loop;
             StartMs = Math.Max(0, startMs);
             DurationMs = Math.Max(0, durationMs);
             FadeInMs = Math.Max(0, fadeInMs);

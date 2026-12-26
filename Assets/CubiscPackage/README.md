@@ -1,10 +1,10 @@
 # Cubisc · Unity 运行包
 
-本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.4.4.unitypackage`。同一项目只保留一份 Cubisc 源码。
+本仓库直接编译 `Assets/CubiscPackage`。给其他 Unity 6.7 工程分发时，使用 `com.meowbrew.cubisc-0.6.0.unitypackage`。同一项目只保留一份 Cubisc 源码。
 
-1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。保留 Unity 内置 Audio、Video 模块，通过 **Window → TextMeshPro → Import TMP Essential Resources** 导入字体资源。`.unitypackage` 内的 `package.json` 记录版本与依赖，导入时不会自动安装依赖。
+1. 在目标工程准备 UniTask 2.5.11、UGUI 2.7.0（含 TextMeshPro）和 Newtonsoft Json 3.2.2。保留 Unity 内置 Audio、Video、Image Conversion、UnityWebRequest Audio 模块，通过 **Window → TextMeshPro → Import TMP Essential Resources** 导入字体资源。`.unitypackage` 内的 `package.json` 记录版本与依赖，导入时不会自动安装依赖。
 2. 选择 **Assets → Import Package → Custom Package…**，打开 `.unitypackage`，保留全部条目并点击 **Import**。编译完成后可通过 **Cubisc → Tests → Transfer** 验证故事交接。
-3. 导入后文件位于 `Assets/CubiscPackage`。包内包含运行时、Unity 导入工具、测试和说明。Windows 创作端单独分发，故事 ZIP 通过 **Cubisc → Import Story Package** 接收。
+3. 导入后文件位于 `Assets/CubiscPackage`。包内包含运行时、Unity 导入工具、测试和说明。Windows 创作端单独分发，故事包（.zip 或 .cubisc）通过 **Cubisc → Import Story Package** 接收。
 
 从 Cubisc 源工程重新导出时选择 **Cubisc → Build → Export Unity Package**，或在 Unity 批处理模式使用 `-executeMethod Cubisc.Editor.RuntimePackageBuild.Export -cubiscPackageOutput "<输出路径>.unitypackage"`。
 
@@ -21,6 +21,28 @@
 
 `AnimatePortrait` 通过 `actorName` 指定在场角色。`animation` 可用 `Fall`、`Stand`、`Jump`、`LeanLeft`、`LeanRight`、`Restore` 和 `Flip`。翻转指定 `assetId` 时在中点换图。动作不阻塞剧情，需要串行动作时插入 `Wait`。
 
+## 在运行中的游戏里打开本地故事包
+
+独立应用 **Cubisc Player** 放在源工程的 `Assets/CubiscPlayer` 下，单独发布。这里的 Unity 运行包提供动态加载、渲染、菜单和存档接口。宿主自行管理游戏库与运行生命周期。
+
+在已配置 EventSystem 和 Canvas 的场景中，先创建全屏的 `DialoguePlayer player`。下面的调用放在宿主的异步方法内，`directory` 为尚不存在的新目录，`files` 由会话持有。
+
+```csharp
+StoryProject project = await UniTask.RunOnThreadPool(
+    () => StoryTransfer.Import(packagePath, directory, null, token));
+files = new FileStoryAssets(project, directory);
+await files.PrewarmAsync(token);
+var saves = new StorySaveStore(Application.persistentDataPath);
+player.SetReading(english: false, typingCharactersPerSecond: 36,
+    autoDelay: 1.5f, fastDelay: 0.14f, skipUnread: false);
+player.PlayFiles(files, saves, slotId: null);
+```
+
+- 引用 `Cubisc.Transfer`、`Cubisc.Story`、`Cubisc.Presentation`、`Cysharp.Threading.Tasks` 和 `UnityEngine`。接收成功后，自己保存恢复出的 `project.json` 和安装索引，后续不必反复解包。
+- 在主线程预热图片并调用播放接口。传入存档 ID 可以直接恢复，避免重放开场。按需调用 `player.Pause(true)`。关闭会话时先停用并销毁播放对象，再调用 `files.Dispose()`。取消或失败也应释放已创建的资源。
+- 在 1920 × 1080 设计画布上调用 `ReleaseMenuView.Draw` 可以复用 Studio 的主菜单，按钮按开始、继续、读档、设置、返回排序。以 `GameAudio` 播放菜单音乐时，先调用 `files.Bind(sound)`，再调用 `sound.PlayLoop(project.release.musicAssetId)`，进入正文前停止循环。
+- 文件模式固定通过 Unity Audio 按需读取 WAV、MP3、Ogg Vorbis，视频通过本地 URL 播放。预绑定模式仍可选择 Wwise。图片支持 PNG/JPEG，单张文件最大 64 MiB，像素总量最大 33,554,432。图片缓存以 192 MiB 为回收目标，正在显示的图层和过渡会继续持有纹理。
+
 ## 引用边界
 
 | 程序集 | 作用 |
@@ -28,14 +50,14 @@
 | `Cubisc.Framework` | 作用域、控制器、命令、事件、UI 导航。使用异步 API 时同时引用 `UniTask` |
 | `Cubisc.Story` | 剧情数据、图校验、子图、执行器、快照与本地文件 |
 | `Cubisc.Presentation` | 共享 UGUI 画面、对话控制栏、对话日志与游戏播放器 |
-| `Cubisc.Transfer` | 协议 v3 的完整交接 ZIP 导入导出，依赖 `Cubisc.Story` |
+| `Cubisc.Transfer` | 读取 v3 和 v4 故事包，导出 v4，依赖 `Cubisc.Story` |
 | `Cubisc.Transfer.Editor` | Unity Editor 的技术接收菜单，在发行 Player 中排除 |
 | `Cubisc.Audio` | 音频队列与播放适配接口 |
 | `Cubisc.Motion` | UGUI、TMP 与 Transform 的补间、停止和复用。见 [接入示例与分配边界](Runtime/Motion/README.md) |
 
-## 0.4.4 数据与运行约定
+## 0.6.0 数据与运行约定
 
-请新建项目。此版不提供旧项目迁移，交接包使用第 3 版协议，最低执行器版本为 `3.4.0`，存档使用第 4 版。包版本号与数据版本分别管理。
+新版故事包使用第 4 版协议，最低执行器版本为 `4.0.0`，存档使用第 4 版。包版本号与数据版本分别管理。
 
 - **修订和存档**　Studio 成功写入工作区时递增 `StoryProject.revisionId`。`contentVersion` 是显示标签。游戏侧可用 `new StorySaveStore(Application.persistentDataPath)` 写本地槽位。`saveVersion=4` 使用稳定 ID 保存游标、分支记录、变量和画面，记录后台分镜与独立视频的位置。加载时会拒绝更高的修订号或失效的引用。
 - **CG 动效**　`ShowCG` 选择图片并入场，`HideCG` 让当前图片退场。两条指令分别使用 `cgTransition` 和 `durationMs`。支持 `None`、`Checker`、`Brush`、`Black`、`White`、`Radial`、`Horizontal`、`Vertical`，范围为 0 至 60000 毫秒。过渡随对白推进，存档和回退可还原进度。Studio 中 CG 和 `Wait` 时长按秒输入，数据层使用整毫秒。
@@ -124,13 +146,13 @@ public sealed class Desk : MonoBehaviour
 
 ## Studio 与技术接收
 
-在 Unity 菜单选择 **Cubisc → Import Story Package**，选择完整 ZIP。先在系统临时目录核对版本、路径、清单、哈希、语言表、素材文件头、分镜与控制流。确认后才在 Unity 工程的 Temp 中整理文件，成功时整目录移入 `Assets/CubiscGenerated/<项目>/r00000001/` 并选中 `project.json`，其中编号取自修订 ID。取消不写 Assets。已有修订拒绝覆盖。Windows 保留名、路径和 Unity 特殊目录名不会作为落地目录直接使用，必要时改用稳定摘要。逻辑资产 ID 保留，物理文件重映射为 `assets/<sha256>.<扩展名>`。
+在 Unity 菜单选择 **Cubisc → Import Story Package**，选择完整的 .zip 或 .cubisc。先在系统临时目录核对版本、路径、清单、哈希、语言表、素材文件头、分镜与控制流。确认后才在 Unity 工程的 Temp 中整理文件，成功时整目录移入 `Assets/CubiscGenerated/<项目>/r00000001/` 并选中 `project.json`，其中编号取自修订 ID。取消不写 Assets。已有修订拒绝覆盖。Windows 保留名、路径和 Unity 特殊目录名不会作为落地目录直接使用，必要时改用稳定摘要。逻辑资产 ID 保留，物理文件重映射为 `assets/<sha256>.<扩展名>`。
 
-交接 ZIP 的清单使用 `schemaVersion=3` 和 `minRuntime=3.4.0`。接收端只接受 v3 清单。
+0.6.0 的 .cubisc 与 .zip 共用 ZIP 结构，清单使用 `schemaVersion=4` 和 `minRuntime=4.0.0`。发行信息和主菜单保存在 `release.json`。接收端也允许 `schemaVersion=3` 且 `minRuntime` 不高于 3.4.0 的旧故事包，使用默认主菜单。
 
 运行时也可以调用 `StoryTransfer.Import(zipPath, newDirectory)`，接收目录须尚未创建。返回的 `StoryProject` 已解析基础语言和分镜，媒体按相对路径存放。调用方负责保存工作区的 `project.json`。导出用 `StoryTransfer.Export(project, directory, zipPath)`，必须指定新文件名。同步 IO 可在后台执行，期间避免并发修改项目。
 
-交接 v3 支持背景、立绘、界面皮肤、简体中文语言表、指令组、子图资产、分镜曲线和本工作区的媒体类型。限制为 10,000 个文件、总展开量 8 GiB、JSON 合计 32 MiB，并检查异常压缩比。清单摘要用于发现损坏，发送者身份仍需单独确认。接收后的文件仍需在目标平台执行素材转换、业务音频映射与打包。对外安装包后，建议在宿主 Assets 下保留 `Runtime/Transfer/link.xml` 中的 DTO 保留规则，并在 IL2CPP Player 验证反射读写。
+交接 v4 支持背景、立绘、界面皮肤、简体中文语言表、指令组、子图资产、分镜曲线和本工作区的媒体类型。限制为 10,000 个文件、总展开量 8 GiB、JSON 合计 32 MiB，并检查异常压缩比。清单摘要用于发现损坏，发送者身份仍需单独确认。接收后的文件仍需在目标平台执行素材转换、业务音频映射与打包。对外安装包后，建议在宿主 Assets 下保留 `Runtime/Transfer/link.xml` 中的 DTO 保留规则，并在 IL2CPP Player 验证反射读写。
 
 ## 复验入口
 

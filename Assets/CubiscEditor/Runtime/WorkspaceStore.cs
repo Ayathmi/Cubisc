@@ -117,7 +117,7 @@ namespace Cubisc.Studio
         {
             // Drafts may have unfinished edges or incomplete dialogue. Only reject
             // structural corruption and assets that would escape this workspace.
-            if (p?.assets == null || p.nodes == null || p.variables == null || p.boards == null || p.subgraphs == null ||
+            if (p?.assets == null || p.nodes == null || p.variables == null || p.boards == null || p.subgraphs == null || p.release == null ||
                 string.IsNullOrWhiteSpace(p.projectId))
                 throw new InvalidDataException("项目缺少必需字段");
             if(p.subgraphs.Exists(a=>a==null||string.IsNullOrWhiteSpace(a.id)||string.IsNullOrWhiteSpace(a.name)||

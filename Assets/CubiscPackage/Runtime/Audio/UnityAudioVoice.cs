@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Cubisc.Audio
 {
-    /// <summary>A single non-looping 2D voice. Its owner retains the clip.</summary>
+    /// <summary>A 2D voice. Its owner retains the clip. Only whole clips may loop.</summary>
     public sealed class UnityAudioVoice : IPlaybackVoice
     {
         readonly AudioClip clip;
@@ -24,7 +24,7 @@ namespace Cubisc.Audio
             this.slice = slice;
             source = host.AddComponent<AudioSource>();
             source.playOnAwake = false;
-            source.loop = false;
+            source.loop = slice.Loop && !slice.Edited;
             source.spatialBlend = 0;
             source.clip = clip;
             try

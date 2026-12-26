@@ -20,6 +20,7 @@ namespace Cubisc.Presentation
         DialoguePlayer owner;
         StoryRunner runner;
         StoryProject project;
+        FileStoryAssets files;
         Func<string, Texture2D> resolve;
         GameAudio sound;
         RectTransform layer;
@@ -43,9 +44,10 @@ namespace Cubisc.Presentation
             videos = clips;
         }
 
-        internal void Bind(DialoguePlayer player, StoryProject story, Func<string, Texture2D> load)
+        internal void Bind(DialoguePlayer player, StoryProject story, Func<string, Texture2D> load, FileStoryAssets assets)
         {
             owner = player;
+            files = assets;
             project = story;
             resolve = load;
             sound = GetComponent<GameAudio>();
@@ -120,12 +122,20 @@ namespace Cubisc.Presentation
 
         void Prepare(VideoPlayer source, string id)
         {
-            if (!lookup.TryGetValue(id, out var clip) || !clip)
-                throw new InvalidOperationException("Missing VideoClip " + id);
             source.playOnAwake = false;
             source.renderMode = VideoRenderMode.APIOnly;
-            source.source = VideoSource.VideoClip;
-            source.clip = clip;
+            if (files != null)
+            {
+                source.source = VideoSource.Url;
+                source.url = files.VideoUrl(id);
+            }
+            else
+            {
+                if (!lookup.TryGetValue(id, out var clip) || !clip)
+                    throw new InvalidOperationException("Missing VideoClip " + id);
+                source.source = VideoSource.VideoClip;
+                source.clip = clip;
+            }
             source.audioOutputMode = source == video ? VideoAudioOutputMode.Direct : VideoAudioOutputMode.None;
             source.waitForFirstFrame = true;
             source.Prepare();

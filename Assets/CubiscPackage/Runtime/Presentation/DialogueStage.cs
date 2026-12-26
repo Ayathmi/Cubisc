@@ -268,11 +268,11 @@ namespace Cubisc.Presentation
             printed = Mathf.Clamp(visible, 0, CharacterCount);
             speech.maxVisibleCharacters = (int)printed;
         }
-        public void TickText(float seconds, bool skip)
+        public void TickText(float seconds, bool skip, float charactersPerSecond = 36)
         {
             if (!Typing) return;
-            if (skip) { FinishTyping(); return; }
-            printed += Mathf.Max(0, seconds) * 36;
+            if (skip || charactersPerSecond <= 0) { FinishTyping(); return; }
+            printed += Mathf.Max(0, seconds) * charactersPerSecond;
             speech.maxVisibleCharacters = Mathf.Min((int)printed, CharacterCount);
         }
 

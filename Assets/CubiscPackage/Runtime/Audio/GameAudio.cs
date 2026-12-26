@@ -16,8 +16,10 @@ namespace Cubisc.Audio
         readonly int[] volumes = new int[3];
         CubiscSettings settings;
         AudioScheduler scheduler;
+        Func<string, string> filePath;
         public string LastError => scheduler?.LastError;
-        public AudioBackend Backend => settings ? settings.Backend : CubiscSettings.Current.Backend;
+        public AudioBackend Backend => filePath != null ? AudioBackend.UnityAudio :
+            settings ? settings.Backend : CubiscSettings.Current.Backend;
         public delegate IPlaybackVoice WwiseFactory(GameObject owner, string eventName,
             string rtpcName, Func<float> volume, AudioSlice slice);
         static WwiseFactory wwise;
@@ -32,9 +34,32 @@ namespace Cubisc.Audio
             foreach (string id in ids)
                 if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
                     throw new ArgumentException("Empty or duplicate audio ID");
+            filePath = null;
             assetIds = ids;
             clips = values;
             if (scheduler != null) Rebind();
+        }
+
+        // A file-backed host always uses Unity Audio, independently of the project's
+        // prebound game backend. Resolve IDs only when a request reaches its lane.
+        public void ConfigureFiles(Func<string, string> resolveAudioPath)
+        {
+            if (resolveAudioPath == null) throw new ArgumentNullException(nameof(resolveAudioPath));
+            StopAll();
+            filePath = resolveAudioPath;
+        }
+
+        public void UseBoundClips()
+        {
+            StopAll();
+            filePath = null;
+        }
+
+        public UniTask<AudioResult> PlayLoop(string id)
+        {
+            if (!isActiveAndEnabled || scheduler == null) return UniTask.FromResult(AudioResult.Cancelled);
+            return scheduler.Play(id, AudioLane.Music, AudioPolicy.Preempt, AudioWait.Started,
+                slice: new AudioSlice(0, 0, 0, 0, true));
         }
 
         void Rebind()
@@ -60,9 +85,10 @@ namespace Cubisc.Audio
                     "Enable the Wwise bridge for this target in Project Settings > Cubisc.");
                 return wwise(gameObject, settings.EventName(id), settings.Rtpc(lane), Volume, slice);
             }
+            if (!UnityEngine.Object.FindAnyObjectByType<AudioListener>()) gameObject.AddComponent<AudioListener>();
+            if (filePath != null) return new FileVoice(gameObject, filePath(id), Volume, slice);
             if (!bindings.TryGetValue(id, out var clip) || !clip)
                 throw new InvalidOperationException("Missing AudioClip for " + id);
-            if (!UnityEngine.Object.FindAnyObjectByType<AudioListener>()) gameObject.AddComponent<AudioListener>();
             return new UnityAudioVoice(gameObject, clip, Volume, slice);
         }
 

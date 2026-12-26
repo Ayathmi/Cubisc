@@ -5,21 +5,24 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using Cubisc.Story;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Cubisc.Transfer
 {
-    /// <summary>Version 3 handoff. Neither import nor export replaces an existing destination.</summary>
+    /// <summary>Reads v3 and v4 packages and writes v4. Never replaces an existing destination.</summary>
     public static class StoryTransfer
     {
         private const string Manifest = "manifest.json";
         private const string Story = "story.json";
         private const string Locale = "locales/zh-CN.json";
+        private const string Release = "release.json";
         // Protocol feature level, separate from the Unity package version.
-        private static readonly Version Runtime = new Version(3, 4, 0);
-        private const int Schema = 3;
+        private static readonly Version Runtime = new Version(4, 0, 0);
+        private static readonly Version LegacyRuntime = new Version(3, 4, 0);
+        private const int Schema = 4;
         private const long MaxJson = 32L << 20, MaxTotal = 8L << 30;
         private const int MaxEntries = 10000;
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
@@ -43,9 +46,23 @@ namespace Cubisc.Transfer
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
-        /// <summary>Returns a hydrated model. The caller persists project.json after selecting a workspace.</summary>
-        public static StoryProject Import(string zipPath, string newDirectory)
+        /// <summary>Reads the model and validates JSON and the index. Media bytes are checked only on Import.</summary>
+        public static StoryProject Inspect(string zipPath, CancellationToken token = default)
         {
+            using var file = File.OpenRead(zipPath);
+            using var zip = new ZipArchive(file, ZipArchiveMode.Read, false, Utf8);
+            return Read(zip, null, null, token);
+        }
+
+        public static StoryProject Import(string zipPath, string newDirectory) =>
+            Import(zipPath, newDirectory, null, default);
+
+        /// <summary>Returns a hydrated model. The caller persists project.json after selecting a workspace.
+        /// Progress is reported synchronously on the calling thread.</summary>
+        public static StoryProject Import(string zipPath, string newDirectory, Action<float> progress,
+            CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
             string target = Path.GetFullPath(newDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             Require(!string.IsNullOrWhiteSpace(target) && !Directory.Exists(target) && !File.Exists(target),
                 "请导入到尚未创建的新目录");
@@ -58,7 +75,8 @@ namespace Cubisc.Transfer
                 StoryProject result;
                 using (var file = File.OpenRead(zipPath))
                 using (var zip = new ZipArchive(file, ZipArchiveMode.Read, false, Utf8))
-                    result = Read(zip, staging);
+                    result = Read(zip, staging, progress, token);
+                token.ThrowIfCancellationRequested();
                 Directory.Move(staging, target);
                 return result;
             }
@@ -109,6 +127,7 @@ namespace Cubisc.Transfer
             ProcessText((JArray)story["nodes"], locale, true);
             AddJson(Story, story);
             AddJson(Locale, locale);
+            if (project.release != null) AddJson(Release, JObject.FromObject(project.release, serializer));
             foreach (var board in project.boards.OrderBy(b => b.id, StringComparer.Ordinal))
                 AddJson(BoardPath(board.id), JObject.FromObject(board, serializer));
 
@@ -141,13 +160,16 @@ namespace Cubisc.Transfer
             });
         }
 
-        private static StoryProject Read(ZipArchive zip, string staging)
+        private static StoryProject Read(ZipArchive zip, string staging, Action<float> progress, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
+            progress?.Invoke(0);
             var budget = new Budget();
             var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in zip.Entries)
             {
+                token.ThrowIfCancellationRequested();
                 string path = entry.FullName;
                 CheckPath(path);
                 Require(names.Add(path.Normalize()), "包内路径冲突 " + path);
@@ -159,11 +181,11 @@ namespace Cubisc.Transfer
             }
             Require(entries.TryGetValue(Manifest, out var manifestEntry), "缺少 " + Manifest);
             var scratch = new byte[81920];
-            var manifest = ReadJson(manifestEntry, null, scratch);
-            Require(manifest["schemaVersion"]?.Type == JTokenType.Integer && manifest.Value<int>("schemaVersion") == Schema,
-                "不支持此协议版本");
+            var manifest = ReadJson(manifestEntry, null, scratch, token);
+            int schema = manifest["schemaVersion"]?.Type == JTokenType.Integer ? manifest.Value<int>("schemaVersion") : 0;
+            Require(schema == 3 || schema == Schema, "不支持此协议版本");
             Require(Version.TryParse(manifest.Value<string>("minRuntime"), out var runtime) &&
-                runtime <= Runtime, "请升级 Cubisc 运行时");
+                runtime <= (schema == 3 ? LegacyRuntime : Runtime), "请升级 Cubisc 运行时");
             Require(manifest["assets"] is JArray && manifest["files"] is JArray, "清单缺少资产或文件列表");
             Require(manifest["revisionId"] == null || manifest["revisionId"].Type == JTokenType.Integer,
                 "清单内部版本无效");
@@ -182,10 +204,10 @@ namespace Cubisc.Transfer
             }
             Require(hashes.Count + 1 == entries.Count, "ZIP 含未声明的文件");
             Require(hashes.ContainsKey(Story) && hashes.ContainsKey(Locale), "缺少剧情或中文语言表");
-            var json = ReadJson(entries[Story], hashes[Story], scratch);
+            var json = ReadJson(entries[Story], hashes[Story], scratch, token);
             Require(json["nodes"] is JArray && json["variables"] is JArray && json["subgraphs"] is JArray &&
                 json["ui"] is JObject, "剧情数据不完整");
-            ProcessText((JArray)json["nodes"], ReadJson(entries[Locale], hashes[Locale], scratch), false);
+            ProcessText((JArray)json["nodes"], ReadJson(entries[Locale], hashes[Locale], scratch, token), false);
             var serializer = Serializer();
             var result = new StoryProject
             {
@@ -201,36 +223,50 @@ namespace Cubisc.Transfer
                 assets = manifest["assets"].ToObject<List<Media>>(serializer)
             };
             var media = new HashSet<string>(StringComparer.Ordinal);
+            long total = 0, done = 0;
             foreach (var item in result.assets)
             {
                 CheckMedia(item);
                 Require(hashes.TryGetValue(item.path, out string digest), "缺少媒体 " + item.path);
                 item.sha256 = digest;
-                media.Add(item.path);
+                if (media.Add(item.path)) total += entries[item.path].Length;
             }
 
+            void Copied(int bytes)
+            {
+                done += bytes;
+                progress?.Invoke(.05f + .9f * done / total);
+            }
             foreach (var pair in hashes)
             {
+                token.ThrowIfCancellationRequested();
                 string path = pair.Key;
                 if (path == Story || path == Locale) continue;
                 var entry = entries[path];
+                if (path == Release && schema == Schema)
+                {
+                    result.release = ReadJson(entry, pair.Value, scratch, token).ToObject<ReleaseInfo>(serializer);
+                    continue;
+                }
                 if (path.StartsWith("boards/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal))
                 {
-                    var board = ReadJson(entry, pair.Value, scratch).ToObject<Board>(serializer);
+                    var board = ReadJson(entry, pair.Value, scratch, token).ToObject<Board>(serializer);
                     Require(path == BoardPath(board.id), "分镜文件名与 ID 不匹配 " + path);
                     result.boards.Add(board);
                     continue;
                 }
                 Require(media.Contains(path), "无法识别的交接文件 " + path);
+                if (staging == null) continue;
                 string destination = StoryFiles.ResolveInside(staging, path);
                 Directory.CreateDirectory(Path.GetDirectoryName(destination));
                 using var target = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
                 using var source = entry.Open();
-                Require(Copy(source, target, entry.Length, scratch) == pair.Value, "媒体摘要不符 " + path);
+                Require(Copy(source, target, entry.Length, scratch, Copied, token) == pair.Value, "媒体摘要不符 " + path);
                 target.Position = 0;
                 CheckSignature(target, path);
             }
             Validate(result);
+            progress?.Invoke(1);
             return result;
         }
 
@@ -240,11 +276,11 @@ namespace Cubisc.Transfer
             DateParseHandling = DateParseHandling.None, MaxDepth = 32
         });
 
-        private static JObject ReadJson(ZipArchiveEntry entry, string expected, byte[] scratch)
+        private static JObject ReadJson(ZipArchiveEntry entry, string expected, byte[] scratch, CancellationToken token)
         {
             using var source = entry.Open();
             using var data = new MemoryStream((int)entry.Length);
-            var hash = Copy(source, data, entry.Length, scratch);
+            var hash = Copy(source, data, entry.Length, scratch, token: token);
             Require(expected == null || hash == expected, "JSON 摘要不符 " + entry.FullName);
             data.Position = 0;
             using var text = new StreamReader(data, Utf8, false);
@@ -256,6 +292,8 @@ namespace Cubisc.Transfer
 
         private static void ProcessText(JArray nodes, JObject locale, bool writing)
         {
+            // A short text ID may be reused by many lines. Count the expanded text too.
+            long expanded = 0;
             void Text(JToken item, string fallback)
             {
                 var value = item.Value<string>("text");
@@ -266,6 +304,7 @@ namespace Cubisc.Transfer
                     if (string.IsNullOrEmpty(key)) key = fallback;
                     Require(!string.IsNullOrWhiteSpace(value), "缺少中文文本 " + key);
                     Require(locale[key] == null || (string)locale[key] == value, "同一文本 ID 有多个译文 " + key);
+                    expanded += Utf8.GetByteCount(value);
                     item["textId"] = key;
                     locale[key] = value;
                     ((JObject)item).Remove("text");
@@ -274,8 +313,11 @@ namespace Cubisc.Transfer
                 {
                     Require(locale[key]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)locale[key]),
                         "语言表缺少 " + key);
-                    item["text"] = (string)locale[key];
+                    string translation = (string)locale[key];
+                    expanded += Utf8.GetByteCount(translation);
+                    item["text"] = translation;
                 }
+                Require(expanded <= MaxJson, "剧情展开后的文本超过 32 MiB");
             }
             int i = 0;
             foreach (var node in nodes)
@@ -341,16 +383,19 @@ namespace Cubisc.Transfer
             Require(project.revisionId > 0 || !string.IsNullOrWhiteSpace(project.contentVersion), "缺少内容版本");
         }
 
-        private static string Copy(Stream input, Stream output, long length, byte[] scratch)
+        private static string Copy(Stream input, Stream output, long length, byte[] scratch,
+            Action<int> copied = null, CancellationToken token = default)
         {
             using var sha = SHA256.Create();
             int n;
             while ((n = input.Read(scratch, 0, scratch.Length)) != 0)
             {
+                token.ThrowIfCancellationRequested();
                 length -= n;
                 Require(length >= 0, "文件超出声明字节数");
                 sha.TransformBlock(scratch, 0, n, scratch, 0);
                 output.Write(scratch, 0, n);
+                copied?.Invoke(n);
             }
             Require(length == 0, "文件不完整");
             sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);

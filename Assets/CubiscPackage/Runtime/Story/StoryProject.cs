@@ -16,6 +16,7 @@ namespace Cubisc.Story
         public List<Media> assets = new List<Media>();
         public List<Board> boards = new List<Board>();
         public DialogueSkin ui = new DialogueSkin();
+        public ReleaseInfo release = new ReleaseInfo();
     }
 
     // Images are workspace media IDs. Empty slots keep the built-in appearance.

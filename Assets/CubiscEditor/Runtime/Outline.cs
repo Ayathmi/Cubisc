@@ -176,6 +176,17 @@ namespace Cubisc.Studio
                 if(P.ui.optionAssetId==id)refs.Add(prefix+L("选项","Choice"));
                 if(P.ui.optionHoverAssetId==id)refs.Add(prefix+L("选项悬停","Choice hover"));
             }
+            if(kind=="asset" && P.release is ReleaseInfo release)
+            {
+                var prefix=L("发行 / ","Release / ");
+                if(release.coverAssetId==id)refs.Add(prefix+L("封面","Cover"));
+                if(release.iconAssetId==id)refs.Add(prefix+L("图标","Icon"));
+                if(release.backgroundAssetId==id)refs.Add(prefix+L("主菜单背景","Menu background"));
+                if(release.logoAssetId==id)refs.Add(prefix+L("主菜单标志","Menu logo"));
+                if(release.buttonAssetId==id)refs.Add(prefix+L("按钮底图","Button art"));
+                if(release.buttonHoverAssetId==id)refs.Add(prefix+L("按钮悬停","Button hover"));
+                if(release.musicAssetId==id)refs.Add(prefix+L("主菜单音乐","Menu music"));
+            }
             if(kind=="asset")foreach(var b in P.boards)
             {
                 int i=0;

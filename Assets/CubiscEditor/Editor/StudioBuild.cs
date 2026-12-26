@@ -15,7 +15,7 @@ namespace Cubisc.Editor
         public int callbackOrder => 10000;
         public void OnProcessScene(UnityEngine.SceneManagement.Scene scene, BuildReport report)
         {
-            if (report == null || scene.path != StudioBuild.Scene) return;
+            if (report == null || (scene.path != StudioBuild.Scene && scene.path != StudioBuild.PlayerScene)) return;
             foreach (var root in scene.GetRootGameObjects())
             {
                 foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
@@ -31,12 +31,20 @@ namespace Cubisc.Editor
     public static class StudioBuild
     {
         internal const string Scene = "Assets/CubiscEditor/Scenes/Main.unity";
+        internal const string PlayerScene = "Assets/CubiscPlayer/Scenes/Player.unity";
         [MenuItem("Cubisc/Build/Windows Studio")]
-        public static void Windows()
+        public static void Windows() => Build(Scene, "Cubisc Studio", "STUDIO");
+
+        [MenuItem("Cubisc/Build/Windows Player")]
+        public static void WindowsPlayer() => Build(PlayerScene, "Cubisc Player", "PLAYER");
+
+        static void Build(string scene, string name, string label)
         {
             var args=Environment.GetCommandLineArgs();
             int i=Array.IndexOf(args,"-cubiscOutput");
-            var directory=i>=0?args[i+1]:EditorUtility.OpenFolderPanel("选择空的 Studio 输出目录","","");
+            if ((Application.isBatchMode || i >= 0) && (i < 0 || i+1 >= args.Length))
+                throw new BuildFailedException("Specify -cubiscOutput <directory>.");
+            var directory=i>=0?args[i+1]:EditorUtility.OpenFolderPanel("选择空的 "+name+" 输出目录","","");
             if(string.IsNullOrWhiteSpace(directory))return;
             directory=Path.GetFullPath(directory);
             if(Directory.Exists(directory)&&Directory.EnumerateFileSystemEntries(directory).Any())
@@ -44,14 +52,14 @@ namespace Cubisc.Editor
             if(EditorUserBuildSettings.activeBuildTarget!=BuildTarget.StandaloneWindows64||
                PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)!=ScriptingImplementation.IL2CPP)
                 throw new BuildFailedException("激活 Windows x64 / IL2CPP 后重试。");
-            if(!File.Exists(Scene))throw new BuildFailedException("缺少 "+Scene);
+            if(!File.Exists(scene))throw new BuildFailedException("缺少 "+scene);
             var audioManager = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/AudioManager.asset").FirstOrDefault();
             using var audio = audioManager ? new SerializedObject(audioManager) : null;
             var disable = audio?.FindProperty("m_DisableAudio");
             bool restoreAudio = disable?.boolValue == true;
             // Studio does not execute downloaded managed modules. Keep game build settings separate.
             if(HybridCLR.SettingsUtil.Enable && !Application.isBatchMode &&
-                !EditorUtility.DisplayDialog("构建剧情编辑器","本次使用普通 IL2CPP。请先归档对应游戏母包的裁剪程序集，HybridCLR 构建处理器会重建该目录。","已归档，继续","返回"))return;
+                !EditorUtility.DisplayDialog("构建 "+name,"本次使用普通 IL2CPP。请先归档对应游戏母包的裁剪程序集，HybridCLR 构建处理器会重建该目录。","已归档，继续","返回"))return;
             bool wasEnabled=HybridCLR.SettingsUtil.Enable;
             var icon=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/CubiscEditor/Runtime/Resources/CubiscUI/logo.png");
             if(!icon)throw new BuildFailedException("Missing Studio icon");
@@ -66,13 +74,13 @@ namespace Cubisc.Editor
                 HybridCLR.SettingsUtil.Enable=false;
                 PlayerSettings.SetIcons(NamedBuildTarget.Standalone,Enumerable.Repeat(icon,iconCount).ToArray(),IconKind.Any);
                 PlayerSettings.bundleVersion=Studio.StudioApp.StudioVersion;
-                PlayerSettings.productName="Cubisc Studio";PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
+                PlayerSettings.productName=name;PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
                 PlayerSettings.resizableWindow=true;PlayerSettings.defaultScreenWidth=1600;PlayerSettings.defaultScreenHeight=900;
                 var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{
-                    target=BuildTarget.StandaloneWindows64,scenes=new[]{Scene},
-                    locationPathName=Path.Combine(directory,"Cubisc Studio.exe"),options=BuildOptions.None});
-                if(report.summary.result!=BuildResult.Succeeded)throw new BuildFailedException("Studio 构建失败 "+report.summary.result);
-                Debug.Log("CUBISC_STUDIO_OK "+report.summary.totalSize+" bytes / "+report.summary.totalWarnings+" warnings");
+                    target=BuildTarget.StandaloneWindows64,scenes=new[]{scene},
+                    locationPathName=Path.Combine(directory,name+".exe"),options=BuildOptions.None});
+                if(report.summary.result!=BuildResult.Succeeded)throw new BuildFailedException(name+" 构建失败 "+report.summary.result);
+                Debug.Log("CUBISC_"+label+"_OK "+report.summary.totalSize+" bytes / "+report.summary.totalWarnings+" warnings");
             }
             finally
             {

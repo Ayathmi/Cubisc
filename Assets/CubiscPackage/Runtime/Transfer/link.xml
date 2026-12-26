@@ -2,6 +2,7 @@
   <!-- Authoring data is read and written through Json.NET on IL2CPP builds. -->
   <assembly fullname="Cubisc.Story">
     <type fullname="Cubisc.Story.StoryProject" preserve="all" />
+    <type fullname="Cubisc.Story.ReleaseInfo" preserve="all" />
     <type fullname="Cubisc.Story.Node" preserve="all" />
     <type fullname="Cubisc.Story.SubgraphAsset" preserve="all" />
     <type fullname="Cubisc.Story.Variable" preserve="all" />

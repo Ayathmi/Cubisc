@@ -15,7 +15,10 @@ namespace Cubisc.Presentation
         static TMP_FontAsset Resolve(RectTransform rect, Font font)
         {
             var canvas = rect.GetComponentInParent<Canvas>();
-            GameObject owner = canvas ? canvas.gameObject : rect.root.gameObject;
+            // Library clients keep the canvas between games, while each DialoguePlayer
+            // may own a distinct dynamic source font. Dispose the matching atlas with it.
+            var session = rect.GetComponentInParent<DialoguePlayer>();
+            GameObject owner = session ? session.gameObject : canvas ? canvas.gameObject : rect.root.gameObject;
             foreach (var item in owner.GetComponents<DialogueTypeface>())
                 if (item.source == font && item.face) return item.face;
 

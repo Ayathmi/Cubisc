@@ -55,7 +55,7 @@ namespace Cubisc.Studio
             Label(side,"STUDIO "+StudioVersion,82,54,155,22,12,Muted,true);
             Btn(side,T("项目主页"),14,114,224,46,()=>{projectQuery="";Home();},"home","363636",White,16);
             Btn(side,T("打开项目"),14,168,224,46,()=>PickFile("project.json","打开项目",OpenFile),"folders","1F1F1F",White,16);
-            Btn(side,T("导入交接包"),14,222,224,46,()=>PickFile("*.zip","导入 ZIP",ImportPackage),"export","1F1F1F",White,16);
+            Btn(side,T("导入交接包"),14,222,224,46,()=>PickFile("*.zip;*.cubisc",L("导入 ZIP 或 .cubisc","Import ZIP or .cubisc"),ImportPackage),"export","1F1F1F",White,16);
             Box(side,24,295,204,1,Line);
             Btn(side,T("工作区"),14,316,224,44,PickWorkspace,"tune",Tile,White,15);
             Label(side,new DirectoryInfo(store.Root).Name,27,367,197,34,14,Muted);
